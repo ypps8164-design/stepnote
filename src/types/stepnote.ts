@@ -57,6 +57,20 @@ export interface StandaloneExpense {
   createdAt: string;
 }
 
+export interface PackingItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export const DEFAULT_PACKING_ITEMS: string[] = [
+  '護照與個人證件影本',
+  'eSIM ／ 海外漫遊開通',
+  '行動電源與充電線',
+  '個人常備藥品',
+  '日幣／外幣現鈔與信用卡',
+];
+
 export interface Trip {
   id: string;
   title: string;
@@ -68,6 +82,7 @@ export interface Trip {
   exchangeRate: number; // 1 currency = exchangeRate baseCurrency
   days: Day[];
   standaloneExpenses: StandaloneExpense[];
+  packingList?: PackingItem[];
   settledTransfers?: string[]; // 格式: "付款人->收款人:金額"
   createdAt?: string;
   updatedAt?: string;

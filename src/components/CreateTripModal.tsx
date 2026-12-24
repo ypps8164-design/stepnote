@@ -1,6 +1,7 @@
 import { Minus, Plus, X } from 'lucide-react';
 import React, { useState } from 'react';
 import { CURRENCY_META, type Trip } from '../types/stepnote';
+import { createDefaultPackingList } from '../utils/storage';
 import { createEmptyDay, generateId } from '../utils/time';
 
 interface CreateTripModalProps {
@@ -146,6 +147,7 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
       exchangeRate: rateNum,
       days,
       standaloneExpenses: [],
+      packingList: createDefaultPackingList(),
       settledTransfers: [],
       createdAt: now,
       updatedAt: now,

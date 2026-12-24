@@ -83,3 +83,24 @@ body {
 .animate-slide-up {
   animation: slideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+/* 指令 4B：黑白手帳版 PDF 列印專屬樣式 (@media print) */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 14mm;
+  }
+
+  html,
+  body {
+    background-color: #FFFFFF !important;
+    color: #1A1A1A !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}

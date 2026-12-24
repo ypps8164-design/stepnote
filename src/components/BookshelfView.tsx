@@ -1,6 +1,7 @@
 import { BookOpen, Copy, FileUp, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import type { Trip } from '../types/stepnote';
+import { usePwaOfflineStatus } from '../utils/pwa';
 import { formatTripDateRange } from '../utils/time';
 
 interface BookshelfViewProps {
@@ -26,6 +27,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 }) => {
   const [openMenuTripId, setOpenMenuTripId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { isOnline, swReady } = usePwaOfflineStatus();
 
   useEffect(() => {
     const handleOutsideClick = () => setOpenMenuTripId(null);
@@ -101,9 +103,31 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             </div>
           </div>
         </div>
-        <p className="text-[13px] text-[#666666] mt-2.5">
-          隨身旅遊手帳書架 · 選擇一冊翻開步履與旅費分帳
-        </p>
+        <div className="mt-2.5 flex items-center justify-between gap-2">
+          <p className="text-[12.5px] text-[#666666] truncate">
+            隨身旅遊手帳書架 · 翻開步履與旅費分帳
+          </p>
+          <span
+            id="pwa-offline-badge"
+            className="shrink-0 inline-flex items-center gap-1 text-[11px] text-[#666666]"
+            title="本機 localStorage 儲存與 Service Worker 離線快取狀態"
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                !isOnline
+                  ? 'border border-[#1A1A1A] bg-white'
+                  : swReady
+                    ? 'bg-[#1A1A1A]'
+                    : 'bg-[#A3A3A3]'
+              }`}
+            />
+            {!isOnline
+              ? '離線瀏覽中'
+              : swReady
+                ? '離線可用已就緒'
+                : '本機儲存中'}
+          </span>
+        </div>
       </header>
 
       {/* 旅程卡片列表 */}

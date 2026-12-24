@@ -1,5 +1,5 @@
-import { Trash2, X } from 'lucide-react';
-import React, { useState } from 'react';
+import { Link2, Trash2, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
 import {
   STEP_CATEGORY_META,
   type Step,
@@ -7,6 +7,7 @@ import {
   type StepStatus,
   type Trip,
 } from '../types/stepnote';
+import { parseGoogleMapsUrlInput } from '../utils/maps';
 import { generateId } from '../utils/time';
 import { CategoryIcon } from './StepCard';
 
@@ -39,9 +40,12 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
   onDelete,
 }) => {
   const exp = initialStep?.expense;
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   const [status, setStatus] = useState<StepStatus>(initialStep?.status ?? defaultStatus);
   const [category, setCategory] = useState<StepCategory>(initialStep?.category ?? 'spot');
+  const [quickMapsInput, setQuickMapsInput] = useState('');
+  const [quickMapsHint, setQuickMapsHint] = useState<string>('');
   const [title, setTitle] = useState(initialStep?.title ?? '');
   const [startTime, setStartTime] = useState(initialStep?.startTime || defaultStartTime || '09:00');
   const [durationMin, setDurationMin] = useState(String(initialStep?.durationMin ?? 60));
@@ -65,6 +69,35 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
   });
 
   const [errorMsg, setErrorMsg] = useState('');
+
+  const handleQuickMapsChange = (val: string) => {
+    setQuickMapsInput(val);
+    const parsed = parseGoogleMapsUrlInput(val);
+    if (parsed.kind === 'empty') {
+      setQuickMapsHint('');
+      return;
+    }
+    if (parsed.kind === 'short') {
+      setMapUrl(parsed.mapUrl);
+      setQuickMapsHint('已儲存導航連結，短網址無法自動抓店名，請手動補填地點名稱');
+      if (!title.trim()) {
+        window.setTimeout(() => titleInputRef.current?.focus(), 30);
+      }
+      return;
+    }
+    if (parsed.kind === 'parsed') {
+      setTitle(parsed.title);
+      setMapUrl(parsed.mapUrl);
+      setQuickMapsHint(`✓ 已自動帶入地點名稱「${parsed.title}」與導航連結`);
+      return;
+    }
+    if (parsed.kind === 'url_only') {
+      setMapUrl(parsed.mapUrl);
+      setQuickMapsHint('已儲存導航連結，此網址未包含店名資訊，請手動補填地點名稱');
+      return;
+    }
+    setQuickMapsHint('請貼上有效的 Google Maps 網址（以 http:// 或 https:// 開頭）');
+  };
 
   const toggleSplitMember = (member: string) => {
     if (splitAmong.includes(member)) {
@@ -206,12 +239,40 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
             </div>
           </div>
 
+          {/* 指令 1：貼上 Google 地圖連結快速帶入（位於地點名稱欄位正上方） */}
+          <div className="p-3 bg-[#FAF9F6] border border-dashed border-[#A3A3A3]">
+            <label
+              htmlFor="input-step-quick-map"
+              className="flex items-center gap-1.5 text-[12px] font-medium text-[#1A1A1A] mb-1.5"
+            >
+              <Link2 className="w-3.5 h-3.5 text-[#666666]" strokeWidth={1.6} />
+              貼上 Google 地圖連結快速帶入
+            </label>
+            <input
+              id="input-step-quick-map"
+              type="text"
+              value={quickMapsInput}
+              onChange={(e) => handleQuickMapsChange(e.target.value)}
+              placeholder="貼上 Google Maps 完整網址或短網址..."
+              className="w-full px-2.5 py-1.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[13px] text-[#1A1A1A] placeholder:text-[#A3A3A3]"
+            />
+            {quickMapsHint && (
+              <p
+                id="quick-map-feedback"
+                className="text-[12px] text-[#666666] mt-1.5 leading-relaxed"
+              >
+                {quickMapsHint}
+              </p>
+            )}
+          </div>
+
           {/* 地點名稱 */}
           <div>
             <label htmlFor="input-step-title" className="block text-[12px] font-medium text-[#666666] mb-1">
               地點名稱 *
             </label>
             <input
+              ref={titleInputRef}
               id="input-step-title"
               type="text"
               value={title}
@@ -289,7 +350,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
 
           <div>
             <label htmlFor="input-step-map" className="block text-[12px] font-medium text-[#666666] mb-1">
-              Google Maps 連結或地址（選填，留空將自動以地點名稱導航）
+              導航連結（選填，貼上上方網址會自動存入；留空則以地點名稱導航）
             </label>
             <input
               id="input-step-map"

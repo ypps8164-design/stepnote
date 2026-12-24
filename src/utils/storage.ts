@@ -1,10 +1,24 @@
 import { createSampleTrip } from '../data/sampleTrip';
-import type { Day, Step, Trip } from '../types/stepnote';
+import {
+  DEFAULT_PACKING_ITEMS,
+  type Day,
+  type PackingItem,
+  type Step,
+  type Trip,
+} from '../types/stepnote';
 import { createEmptyDay, generateId } from './time';
 
 export const STORAGE_KEY = 'stepnote_trips';
 export const INIT_FLAG_KEY = 'stepnote_initialized';
 export const WELCOME_SEEN_KEY = 'stepnote_welcome_seen';
+
+export function createDefaultPackingList(): PackingItem[] {
+  return DEFAULT_PACKING_ITEMS.map((text, idx) => ({
+    id: `pack_default_${idx + 1}`,
+    text,
+    done: false,
+  }));
+}
 
 export function hasSeenWelcome(): boolean {
   try {
@@ -135,6 +149,13 @@ export function normalizeTrip(raw: Partial<Trip>): Trip {
     settledTransfers: Array.isArray(raw.settledTransfers)
       ? raw.settledTransfers.map(String)
       : [],
+    packingList: Array.isArray(raw.packingList)
+      ? raw.packingList.map((p) => ({
+          id: p.id || generateId('pack'),
+          text: String(p.text || '').trim(),
+          done: Boolean(p.done),
+        })).filter((p) => Boolean(p.text))
+      : createDefaultPackingList(),
     createdAt: String(raw.createdAt || new Date().toISOString()),
     updatedAt: String(raw.updatedAt || new Date().toISOString()),
   };
@@ -146,7 +167,7 @@ export function loadTripsFromStorage(): Trip[] {
     const initialized = localStorage.getItem(INIT_FLAG_KEY);
 
     if (!raw && !initialized) {
-      const seed = [createSampleTrip()];
+      const seed = [normalizeTrip(createSampleTrip())];
       saveTripsToStorage(seed);
       localStorage.setItem(INIT_FLAG_KEY, '1');
       return seed;
@@ -186,7 +207,7 @@ export function duplicateTripObject(trip: Trip): Trip {
 }
 
 /**
- * 單本手帳「清空重來」：保留基本資訊、旅伴與幣別匯率，清空所有行程、便條、獨立花費與結清勾選
+ * 單本手帳「清空重來」：保留基本資訊、旅伴與幣別匯率，清空所有行程、便條、獨立花費與結清勾選，並重置打包清單
  */
 export function clearSingleTripContent(trip: Trip): Trip {
   const emptyDays: Day[] = [];
@@ -198,6 +219,7 @@ export function clearSingleTripContent(trip: Trip): Trip {
     days: emptyDays,
     standaloneExpenses: [],
     settledTransfers: [],
+    packingList: createDefaultPackingList(),
     updatedAt: new Date().toISOString(),
   };
 }

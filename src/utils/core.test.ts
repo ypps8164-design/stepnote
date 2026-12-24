@@ -123,3 +123,53 @@ describe('StepNote Net Balance 最小轉帳分帳演算法', () => {
     expect(summary.transfers.every((t) => t.settled === false)).toBe(true);
   });
 });
+
+import { buildDailyGoogleMapsDirUrl, parseGoogleMapsUrlInput } from './maps';
+
+describe('StepNote Google Maps 連結解析與多點路線', () => {
+  it('能解析標準 /place/ 網址與 ?q= 網址並還原編碼店名', () => {
+    const placeUrl =
+      'https://www.google.com/maps/place/%E6%B7%BA%E8%8D%89%E5%AF%BA+Senso-ji/@35.7147651,139.7966553,17z';
+    const parsedPlace = parseGoogleMapsUrlInput(placeUrl);
+    expect(parsedPlace.kind).toBe('parsed');
+    if (parsedPlace.kind === 'parsed') {
+      expect(parsedPlace.title).toBe('淺草寺 Senso-ji');
+      expect(parsedPlace.mapUrl).toBe(placeUrl);
+    }
+
+    const queryUrl = 'https://www.google.com/maps/search/?api=1&query=%E8%97%8D%E7%93%B6%E5%92%96%E5%95%A1';
+    const parsedQuery = parseGoogleMapsUrlInput(queryUrl);
+    expect(parsedQuery.kind).toBe('parsed');
+    if (parsedQuery.kind === 'parsed') {
+      expect(parsedQuery.title).toBe('藍瓶咖啡');
+    }
+  });
+
+  it('能辨識 maps.app.goo.gl 與 goo.gl/maps 短網址並回傳 short 狀態', () => {
+    const shortUrl = 'https://maps.app.goo.gl/AbCdEf12345';
+    const parsed = parseGoogleMapsUrlInput(shortUrl);
+    expect(parsed).toEqual({
+      kind: 'short',
+      mapUrl: shortUrl,
+    });
+  });
+
+  it('當日必去少於 2 站時攔截，達 2 站以上依時間排序輸出 /maps/dir/ 多點路線（忽略備案）', () => {
+    const single = [makeStep({ id: '1', status: 'must', title: '淺草寺' })];
+    expect(buildDailyGoogleMapsDirUrl(single).ok).toBe(false);
+
+    const multi = [
+      makeStep({ id: '2', status: 'must', startTime: '13:00', title: '晴空塔' }),
+      makeStep({ id: 'b', status: 'backup', startTime: '10:00', title: '合羽橋備案' }),
+      makeStep({ id: '1', status: 'must', startTime: '09:30', title: '淺草寺' }),
+    ];
+    const res = buildDailyGoogleMapsDirUrl(multi);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.count).toBe(2);
+      expect(res.url).toBe(
+        `https://www.google.com/maps/dir/${encodeURIComponent('淺草寺')}/${encodeURIComponent('晴空塔')}`
+      );
+    }
+  });
+});

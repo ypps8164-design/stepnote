@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { STEP_CATEGORY_META, type Day, type Step, type StepStatus, type Trip } from '../types/stepnote';
+import { buildDailyGoogleMapsDirUrl } from '../utils/maps';
 import { calculateDayBudgetSummary, formatMoney } from '../utils/settlement';
 import {
   generateId,
@@ -30,6 +31,7 @@ interface ItineraryViewProps {
   selectedDayNumber: number;
   onSelectDay: (dayNumber: number) => void;
   onUpdateDay: (dayNumber: number, updater: (day: Day) => Day) => void;
+  onNotify?: (message: string) => void;
 }
 
 export const ItineraryView: React.FC<ItineraryViewProps> = ({
@@ -37,6 +39,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   selectedDayNumber,
   onSelectDay,
   onUpdateDay,
+  onNotify,
 }) => {
   const currentDay =
     trip.days.find((d) => d.dayNumber === selectedDayNumber) || trip.days[0];
@@ -483,10 +486,27 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
 
       {/* 時間軸主體（必去主行程 ＋ 步間留白） */}
       <section className="px-4 pt-5">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-[12px] font-semibold tracking-wider text-[#666666]">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h3 className="text-[12px] font-semibold tracking-wider text-[#666666] num-tabular">
             每日步履時間軸（{mustSteps.length} 站）
           </h3>
+
+          <button
+            type="button"
+            id="btn-daily-route-map"
+            onClick={() => {
+              const result = buildDailyGoogleMapsDirUrl(currentDay.steps);
+              if (!result.ok) {
+                onNotify?.('至少需要 2 個必去地點才能規劃路線');
+                return;
+              }
+              window.open(result.url, '_blank', 'noopener,noreferrer');
+            }}
+            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[11px] font-medium hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+          >
+            在 Google 地圖看本日路線
+            <ArrowUpRight className="w-3 h-3" strokeWidth={1.7} />
+          </button>
         </div>
 
         {mustSteps.length === 0 ? (
