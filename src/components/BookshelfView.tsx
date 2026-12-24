@@ -1,0 +1,222 @@
+import { BookOpen, Copy, FileUp, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import type { Trip } from '../types/stepnote';
+import { formatTripDateRange } from '../utils/time';
+
+interface BookshelfViewProps {
+  trips: Trip[];
+  onSelectTrip: (tripId: string) => void;
+  onOpenCreateModal: () => void;
+  onDuplicateTrip: (tripId: string) => void;
+  onRequestDeleteTrip: (trip: Trip) => void;
+  onImportFileContent: (jsonText: string) => void;
+}
+
+export const BookshelfView: React.FC<BookshelfViewProps> = ({
+  trips,
+  onSelectTrip,
+  onOpenCreateModal,
+  onDuplicateTrip,
+  onRequestDeleteTrip,
+  onImportFileContent,
+}) => {
+  const [openMenuTripId, setOpenMenuTripId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = () => setOpenMenuTripId(null);
+    if (openMenuTripId) {
+      window.addEventListener('click', handleOutsideClick);
+    }
+    return () => window.removeEventListener('click', handleOutsideClick);
+  }, [openMenuTripId]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onImportFileContent(reader.result);
+      }
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  };
+
+  return (
+    <div className="flex flex-col min-h-dvh bg-[#FAF9F6]">
+      {/* 頂部標題區 */}
+      <header className="px-6 pt-9 pb-6 border-b border-[#E2E2DF]">
+        <div className="flex items-baseline justify-between">
+          <div>
+            <p className="text-[11px] tracking-[0.22em] uppercase text-[#666666] mb-1.5 num-tabular">
+              POCKET TRAVEL JOURNAL
+            </p>
+            <h1 className="font-serif-jp text-[26px] font-bold text-[#1A1A1A] tracking-wide">
+              步旅 StepNote
+            </h1>
+          </div>
+          <span className="text-[12px] text-[#666666] border border-[#E2E2DF] bg-white px-2.5 py-1 num-tabular">
+            共 {trips.length} 冊
+          </span>
+        </div>
+        <p className="text-[13px] text-[#666666] mt-1.5">
+          隨身旅遊手帳 · 每日步履與旅費分帳
+        </p>
+      </header>
+
+      {/* 旅程卡片列表 */}
+      <main className="flex-1 px-5 py-5 pb-36">
+        {trips.length === 0 ? (
+          <div className="border border-dashed border-[#A3A3A3] bg-white/60 px-6 py-14 text-center mt-4">
+            <BookOpen className="w-7 h-7 text-[#A3A3A3] mx-auto mb-3" strokeWidth={1.4} />
+            <p className="font-serif-jp text-[16px] text-[#1A1A1A] mb-1.5">
+              書架上尚無旅程手帳
+            </p>
+            <p className="text-[13px] text-[#666666] leading-relaxed">
+              點擊下方「＋ 新建手帳」展開下一趟自由行規劃，或匯入旅伴分享的 .json 旅程檔。
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3.5">
+            {trips.map((trip, index) => {
+              const totalSteps = trip.days.reduce(
+                (acc, d) => acc + d.steps.filter((s) => s.status === 'must').length,
+                0
+              );
+              const isMenuOpen = openMenuTripId === trip.id;
+
+              return (
+                <article
+                  key={trip.id}
+                  id={`trip-card-${trip.id}`}
+                  onClick={() => onSelectTrip(trip.id)}
+                  className="relative bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] transition-colors p-4 cursor-pointer group"
+                >
+                  {/* 左側極細書背裝飾線 */}
+                  <div className="absolute left-0 top-3 bottom-3 w-[3px] bg-[#1A1A1A] opacity-85 group-hover:opacity-100 transition-opacity" />
+
+                  <div className="pl-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="inline-block text-[11px] text-[#A3A3A3] tracking-wider num-tabular mb-0.5">
+                          NO.{String(index + 1).padStart(2, '0')}
+                        </span>
+                        <h2 className="font-serif-jp text-[18px] font-semibold text-[#1A1A1A] leading-snug break-words">
+                          {trip.title}
+                        </h2>
+                      </div>
+
+                      {/* 右上角更多選單 */}
+                      <div className="relative shrink-0">
+                        <button
+                          type="button"
+                          id={`trip-menu-btn-${trip.id}`}
+                          aria-label={`${trip.title} 更多操作`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuTripId(isMenuOpen ? null : trip.id);
+                          }}
+                          className="p-1.5 text-[#666666] hover:text-[#1A1A1A] hover:bg-[#FAF9F6] border border-transparent hover:border-[#E2E2DF] transition-colors cursor-pointer"
+                        >
+                          <MoreHorizontal className="w-4 h-4" strokeWidth={1.6} />
+                        </button>
+
+                        {isMenuOpen && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute right-0 top-9 z-30 w-36 bg-white border border-[#1A1A1A] py-1 animate-fade-in"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuTripId(null);
+                                onDuplicateTrip(trip.id);
+                              }}
+                              className="w-full flex items-center gap-2 px-3 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                            >
+                              <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
+                              複製旅程
+                            </button>
+                            <div className="border-t border-[#E2E2DF]" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuTripId(null);
+                                onRequestDeleteTrip(trip);
+                              }}
+                              className="w-full flex items-center gap-2 px-3 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                              刪除旅程
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 日期區間與總天數 */}
+                    <p className="text-[13px] text-[#666666] mt-2 num-tabular">
+                      {formatTripDateRange(trip.startDate, trip.daysCount)}
+                    </p>
+
+                    {/* 底部資訊列：旅伴與行程統計 */}
+                    <div className="mt-3 pt-2.5 border-t border-[#E2E2DF] flex items-center justify-between text-[12px] text-[#666666]">
+                      <span className="truncate pr-2">
+                        <strong className="font-medium text-[#1A1A1A] num-tabular">
+                          {trip.members.length} 人同行
+                        </strong>
+                        {' · '}
+                        {trip.members.join('、')}
+                      </span>
+                      <span className="shrink-0 text-[11px] px-2 py-0.5 border border-[#E2E2DF] bg-[#FAF9F6] text-[#666666] num-tabular">
+                        {trip.currency} · {totalSteps} 站
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* 底部操作區 */}
+      <footer className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] bg-[#FAF9F6]/95 backdrop-blur-xs border-t border-[#E2E2DF] px-5 pt-3.5 pb-[calc(14px+env(safe-area-inset-bottom))] z-20">
+        <div className="flex flex-col gap-2.5">
+          <button
+            type="button"
+            id="btn-create-trip"
+            onClick={onOpenCreateModal}
+            className="w-full py-3 px-4 bg-[#1A1A1A] text-white text-[14px] font-medium flex items-center justify-center gap-1.5 hover:bg-[#333333] active:opacity-90 transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" strokeWidth={1.8} />
+            新建手帳
+          </button>
+
+          <button
+            type="button"
+            id="btn-import-json"
+            onClick={() => fileInputRef.current?.click()}
+            className="w-full py-2.5 px-4 bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[13px] font-medium flex items-center justify-center gap-1.5 hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+          >
+            <FileUp className="w-4 h-4" strokeWidth={1.6} />
+            匯入旅程檔 (.json)
+          </button>
+
+          <input
+            ref={fileInputRef}
+            id="input-import-json"
+            type="file"
+            accept=".json,application/json"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+        </div>
+      </footer>
+    </div>
+  );
+};
