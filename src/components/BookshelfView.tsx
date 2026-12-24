@@ -10,6 +10,8 @@ interface BookshelfViewProps {
   onDuplicateTrip: (tripId: string) => void;
   onRequestDeleteTrip: (trip: Trip) => void;
   onImportFileContent: (jsonText: string) => void;
+  onGoHome: () => void;
+  onOpenWelcome: () => void;
 }
 
 export const BookshelfView: React.FC<BookshelfViewProps> = ({
@@ -19,6 +21,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onDuplicateTrip,
   onRequestDeleteTrip,
   onImportFileContent,
+  onGoHome,
+  onOpenWelcome,
 }) => {
   const [openMenuTripId, setOpenMenuTripId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -48,23 +52,57 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
   return (
     <div className="flex flex-col min-h-dvh bg-[#FAF9F6]">
-      {/* 頂部標題區 */}
-      <header className="px-6 pt-9 pb-6 border-b border-[#E2E2DF]">
-        <div className="flex items-baseline justify-between">
-          <div>
-            <p className="text-[11px] tracking-[0.22em] uppercase text-[#666666] mb-1.5 num-tabular">
-              POCKET TRAVEL JOURNAL
-            </p>
-            <h1 className="font-serif-jp text-[26px] font-bold text-[#1A1A1A] tracking-wide">
-              步旅 StepNote
-            </h1>
+      {/* 頂部標題區（點擊 Logo 可返回品牌形象首頁） */}
+      <header className="px-5 pt-7 pb-5 border-b border-[#E2E2DF]">
+        <div className="flex items-start justify-between gap-3">
+          <button
+            type="button"
+            id="btn-bookshelf-home"
+            onClick={onGoHome}
+            title="返回步旅品牌首頁"
+            className="flex items-center gap-3 text-left group cursor-pointer"
+          >
+            <img
+              src="/logo-mark.png"
+              alt="步旅 StepNote Logo"
+              className="w-11 h-11 object-contain shrink-0 group-hover:opacity-90 transition-opacity"
+            />
+            <div>
+              <p className="text-[10px] tracking-[0.2em] uppercase text-[#666666] num-tabular">
+                POCKET TRAVEL JOURNAL
+              </p>
+              <h1 className="font-serif-jp text-[23px] font-bold text-[#1A1A1A] tracking-wide leading-tight">
+                步旅 StepNote
+              </h1>
+            </div>
+          </button>
+
+          <div className="flex flex-col items-end gap-1.5 shrink-0">
+            <span className="text-[12px] text-[#666666] border border-[#E2E2DF] bg-white px-2.5 py-0.5 num-tabular">
+              共 {trips.length} 冊
+            </span>
+            <div className="flex items-center gap-2 text-[11px] text-[#666666]">
+              <button
+                type="button"
+                onClick={onGoHome}
+                className="hover:text-[#1A1A1A] underline cursor-pointer"
+              >
+                首頁
+              </button>
+              <span className="text-[#E2E2DF]">|</span>
+              <button
+                type="button"
+                id="btn-bookshelf-welcome"
+                onClick={onOpenWelcome}
+                className="hover:text-[#1A1A1A] underline cursor-pointer"
+              >
+                歡迎扉頁
+              </button>
+            </div>
           </div>
-          <span className="text-[12px] text-[#666666] border border-[#E2E2DF] bg-white px-2.5 py-1 num-tabular">
-            共 {trips.length} 冊
-          </span>
         </div>
-        <p className="text-[13px] text-[#666666] mt-1.5">
-          隨身旅遊手帳 · 每日步履與旅費分帳
+        <p className="text-[13px] text-[#666666] mt-2.5">
+          隨身旅遊手帳書架 · 選擇一冊翻開步履與旅費分帳
         </p>
       </header>
 

@@ -4,21 +4,28 @@ import { BookshelfView } from './components/BookshelfView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { CreateTripModal } from './components/CreateTripModal';
 import { ItineraryView } from './components/ItineraryView';
+import { LandingView } from './components/LandingView';
 import { LedgerView } from './components/LedgerView';
 import { TripSettingsModal } from './components/TripSettingsModal';
+import { WelcomeView } from './components/WelcomeView';
 import type { Day, StandaloneExpense, Trip } from './types/stepnote';
 import {
   clearSingleTripContent,
   duplicateTripObject,
   exportTripAsJsonFile,
+  hasSeenWelcome,
   loadTripsFromStorage,
+  markWelcomeSeen,
   parseImportedJson,
   saveTripsToStorage,
 } from './utils/storage';
 import { generateId } from './utils/time';
 
+type ScreenStage = 'landing' | 'welcome' | 'app';
+
 export function App() {
   const [trips, setTrips] = useState<Trip[]>(() => loadTripsFromStorage());
+  const [screen, setScreen] = useState<ScreenStage>('landing');
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'itinerary' | 'ledger'>('itinerary');
   const [selectedDayMap, setSelectedDayMap] = useState<Record<string, number>>({});
@@ -56,6 +63,45 @@ export function App() {
   const activeTrip = trips.find((t) => t.id === activeTripId) || null;
 
   const showToast = (msg: string) => setToastMsg(msg);
+
+  // 從品牌首頁點擊「翻開我的手帳 / 進入書架」：首次造訪先進入歡迎扉頁，已看過則直達書架
+  const handleEnterFromLanding = () => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    if (!hasSeenWelcome()) {
+      setScreen('welcome');
+    } else {
+      setActiveTripId(null);
+      setScreen('app');
+    }
+  };
+
+  const handleOpenWelcome = () => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    setScreen('welcome');
+  };
+
+  const handleOpenRecentTripFromLanding = (tripId: string) => {
+    markWelcomeSeen();
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    setActiveTripId(tripId);
+    setActiveTab('itinerary');
+    setScreen('app');
+  };
+
+  const handleFinishWelcomeToBookshelf = () => {
+    markWelcomeSeen();
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    setActiveTripId(null);
+    setScreen('app');
+  };
+
+  const handleFinishWelcomeAndCreate = () => {
+    markWelcomeSeen();
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    setActiveTripId(null);
+    setScreen('app');
+    setCreateModalOpen(true);
+  };
 
   const updateSingleTrip = (tripId: string, updater: (trip: Trip) => Trip) => {
     setTrips((prev) =>
@@ -219,7 +265,6 @@ export function App() {
       steps: d.steps.map((s) => {
         if (s.id !== stepId) return s;
         if (!updates) {
-          // 僅清除實際花費，若仍有預估花費則保留預估
           if (s.expense?.estimatedAmount && s.expense.estimatedAmount > 0) {
             return {
               ...s,
@@ -249,11 +294,29 @@ export function App() {
     ? Math.min(activeTrip.daysCount, selectedDayMap[activeTrip.id] || 1)
     : 1;
 
+  // 1. 響應式寬版日系品牌形象首頁
+  if (screen === 'landing') {
+    return (
+      <LandingView
+        trips={trips}
+        onStartApp={handleEnterFromLanding}
+        onOpenWelcome={handleOpenWelcome}
+        onOpenRecentTrip={handleOpenRecentTripFromLanding}
+      />
+    );
+  }
+
+  // 2. 隨身手帳比例（最大寬度 480px）：歡迎導覽扉頁 & 手帳書架 / 步履 / 帳頁
   return (
     <div className="min-h-dvh w-full flex justify-center">
-      {/* 隨身手帳主容器：手機滿版，桌面置中限制最大寬度 480px */}
       <div className="w-full max-w-[480px] min-h-dvh bg-[#FAF9F6] sm:border-x sm:border-[#E2E2DF] flex flex-col relative">
-        {!activeTrip ? (
+        {screen === 'welcome' ? (
+          <WelcomeView
+            onBackToHome={() => setScreen('landing')}
+            onFinishToBookshelf={handleFinishWelcomeToBookshelf}
+            onFinishAndCreateTrip={handleFinishWelcomeAndCreate}
+          />
+        ) : !activeTrip ? (
           <BookshelfView
             trips={trips}
             onSelectTrip={(tripId) => {
@@ -264,12 +327,13 @@ export function App() {
             onDuplicateTrip={handleDuplicateTrip}
             onRequestDeleteTrip={(trip) => setDeleteTripTarget(trip)}
             onImportFileContent={handleImportJsonText}
+            onGoHome={() => setScreen('landing')}
+            onOpenWelcome={handleOpenWelcome}
           />
         ) : (
           <>
-            {/* 視圖 3 & 4 共用頂部導覽列 */}
+            {/* 視圖 3 & 4 共用頂部導覽列（附步旅小圖示） */}
             <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-xs border-b border-[#E2E2DF] px-3.5 py-2.5 flex items-center justify-between gap-2">
-              {/* 左側：返回書架 ＋ 旅程名稱 */}
               <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   type="button"
@@ -280,12 +344,16 @@ export function App() {
                   <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.6} />
                   書架
                 </button>
+                <img
+                  src="/logo-mark.png"
+                  alt="步旅"
+                  className="w-5 h-5 object-contain shrink-0 ml-0.5"
+                />
                 <h1 className="font-serif-jp text-[15px] font-semibold text-[#1A1A1A] truncate">
                   {activeTrip.title}
                 </h1>
               </div>
 
-              {/* 右側：黑白分段切換鈕 [ 步履 | 帳頁 ] ＋ ··· 更多選單 */}
               <div className="flex items-center gap-1.5 shrink-0">
                 <div className="flex border border-[#1A1A1A] bg-white">
                   <button
@@ -396,7 +464,6 @@ export function App() {
               />
             )}
 
-            {/* 旅程設定彈窗 */}
             <TripSettingsModal
               open={settingsModalOpen}
               trip={activeTrip}

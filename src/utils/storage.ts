@@ -4,6 +4,23 @@ import { createEmptyDay, generateId } from './time';
 
 export const STORAGE_KEY = 'stepnote_trips';
 export const INIT_FLAG_KEY = 'stepnote_initialized';
+export const WELCOME_SEEN_KEY = 'stepnote_welcome_seen';
+
+export function hasSeenWelcome(): boolean {
+  try {
+    return localStorage.getItem(WELCOME_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markWelcomeSeen(): void {
+  try {
+    localStorage.setItem(WELCOME_SEEN_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 /**
  * 正規化並補齊匯入或舊版手帳物件欄位，確保執行期安全
