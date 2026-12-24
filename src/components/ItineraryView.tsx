@@ -10,7 +10,8 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { STEP_CATEGORY_META, type Day, type Step, type StepStatus, type Trip } from '../types/stepnote';
-import { buildDailyGoogleMapsDirUrl } from '../utils/maps';
+import { buildDailyGoogleMapsDirUrl, parseGoogleMapsUrlInput } from '../utils/maps';
+import { useMobileViewport } from '../utils/mobileViewport';
 import { calculateDayBudgetSummary, formatMoney } from '../utils/settlement';
 import {
   generateId,
@@ -41,6 +42,8 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   onUpdateDay,
   onNotify,
 }) => {
+  const { mobileTyping } = useMobileViewport();
+
   const currentDay =
     trip.days.find((d) => d.dayNumber === selectedDayNumber) || trip.days[0];
 
@@ -263,6 +266,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
             <div className="flex items-center gap-1.5 w-full">
               <input
                 type="text"
+                enterKeyHint="done"
                 aria-label="編輯當日小標題"
                 value={subtitleDraft}
                 onChange={(e) => setSubtitleDraft(e.target.value)}
@@ -272,14 +276,21 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                 }}
                 placeholder="例如：淺草與晴空塔散步"
                 autoFocus
-                className="flex-1 px-2.5 py-1 bg-white border border-[#1A1A1A] outline-none text-[15px] font-serif-jp"
+                className="flex-1 px-3 py-2 bg-white border border-[#1A1A1A] outline-none text-[16px] text-[#1A1A1A] font-serif-jp"
               />
               <button
                 type="button"
                 onClick={commitSubtitle}
-                className="px-3 py-1 bg-[#1A1A1A] text-white text-[12px] cursor-pointer"
+                className="px-3.5 py-2 bg-[#1A1A1A] text-white text-[13px] font-medium cursor-pointer shrink-0"
               >
                 儲存
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingSubtitle(false)}
+                className="px-2.5 py-2 bg-white border border-[#E2E2DF] text-[#666666] text-[13px] cursor-pointer shrink-0"
+              >
+                取消
               </button>
             </div>
           )}
@@ -366,40 +377,84 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                     </p>
                   )
                 ) : (
-                  <div className="p-3 bg-[#FAF9F6] border border-[#1A1A1A] space-y-2">
-                    <input
-                      type="text"
-                      value={hotelNameDraft}
-                      onChange={(e) => setHotelNameDraft(e.target.value)}
-                      placeholder="飯店或民宿名稱"
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[13px]"
-                    />
-                    <input
-                      type="text"
-                      value={checkInOutDraft}
-                      onChange={(e) => setCheckInOutDraft(e.target.value)}
-                      placeholder="入住 / 退房時間（例如：15:00 入住 / 11:00 退房）"
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[12px]"
-                    />
-                    <input
-                      type="text"
-                      value={hotelMapDraft}
-                      onChange={(e) => setHotelMapDraft(e.target.value)}
-                      placeholder="地址或 Google Maps 連結（選填）"
-                      className="w-full px-2.5 py-1.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[12px]"
-                    />
+                  <div className="p-3 bg-[#FAF9F6] border border-[#1A1A1A] space-y-2.5">
+                    <div>
+                      <label className="block text-[11px] text-[#666666] mb-1">
+                        飯店名稱
+                      </label>
+                      <input
+                        type="text"
+                        enterKeyHint="done"
+                        value={hotelNameDraft}
+                        onChange={(e) => setHotelNameDraft(e.target.value)}
+                        placeholder="飯店或民宿名稱"
+                        className="w-full px-3 py-2 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A]"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="text-[11px] text-[#666666]">
+                          入住／退房時間
+                        </label>
+                        <div className="flex gap-1">
+                          {['15:00 入住 / 11:00 退房', '15:00 入住 / 10:00 退房'].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setCheckInOutDraft(preset)}
+                              className="px-1.5 py-0.5 bg-white border border-[#E2E2DF] text-[10px] text-[#666666] hover:border-[#1A1A1A] num-tabular cursor-pointer"
+                            >
+                              {preset.replace(' 入住 / ', '–').replace(' 退房', '')}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        enterKeyHint="done"
+                        value={checkInOutDraft}
+                        onChange={(e) => setCheckInOutDraft(e.target.value)}
+                        placeholder="例如：15:00 入住 / 11:00 退房"
+                        className="w-full px-3 py-2 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] text-[#666666] mb-1">
+                        Google Maps 連結或地址（貼完整地圖連結可自動帶入飯店名）
+                      </label>
+                      <input
+                        type="text"
+                        enterKeyHint="done"
+                        value={hotelMapDraft}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setHotelMapDraft(val);
+                          if (!hotelNameDraft.trim()) {
+                            const parsed = parseGoogleMapsUrlInput(val);
+                            if (parsed.kind === 'parsed') {
+                              setHotelNameDraft(parsed.title);
+                            }
+                          }
+                        }}
+                        placeholder="貼上飯店 Google Maps 網址或地址（選填）"
+                        className="w-full px-3 py-2 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A]"
+                      />
+                    </div>
+
                     <div className="flex justify-end gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => setEditingHotel(false)}
-                        className="px-2.5 py-1 border border-[#E2E2DF] bg-white text-[12px] text-[#666666] cursor-pointer"
+                        className="px-3 py-1.5 border border-[#E2E2DF] bg-white text-[13px] text-[#666666] cursor-pointer"
                       >
                         取消
                       </button>
                       <button
                         type="button"
                         onClick={saveHotelInfo}
-                        className="px-3 py-1 bg-[#1A1A1A] text-white text-[12px] cursor-pointer"
+                        className="px-3.5 py-1.5 bg-[#1A1A1A] text-white text-[13px] font-medium cursor-pointer"
                       >
                         儲存住宿
                       </button>
@@ -418,7 +473,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                   {currentDay.note.reminders.map((rem) => (
                     <li
                       key={rem.id}
-                      className="flex items-start justify-between gap-2 py-1 px-2 bg-[#FAF9F6] border border-[#E2E2DF]"
+                      className="flex items-start justify-between gap-2 py-1.5 px-2.5 bg-[#FAF9F6] border border-[#E2E2DF]"
                     >
                       <button
                         type="button"
@@ -447,7 +502,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                         type="button"
                         aria-label={`刪除提醒 ${rem.text}`}
                         onClick={() => handleDeleteReminder(rem.id)}
-                        className="p-0.5 text-[#A3A3A3] hover:text-[#1A1A1A] cursor-pointer shrink-0"
+                        className="p-1 text-[#A3A3A3] hover:text-[#1A1A1A] cursor-pointer shrink-0"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -459,6 +514,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                   <input
                     id="input-new-reminder"
                     type="text"
+                    enterKeyHint="done"
                     value={newReminderText}
                     onChange={(e) => setNewReminderText(e.target.value)}
                     onKeyDown={(e) => {
@@ -467,13 +523,13 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                         handleAddReminder();
                       }
                     }}
-                    placeholder="新增憑證或提醒（例如：14:00 新幹線 QR Code）"
-                    className="flex-1 px-2.5 py-1.5 bg-white border border-dashed border-[#A3A3A3] focus:border-solid focus:border-[#1A1A1A] outline-none text-[12px]"
+                    placeholder="新增提醒（如：14:00 新幹線 QR Code）"
+                    className="flex-1 px-3 py-2 bg-white border border-dashed border-[#A3A3A3] focus:border-solid focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A]"
                   />
                   <button
                     type="button"
                     onClick={handleAddReminder}
-                    className="px-2.5 py-1.5 bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[12px] font-medium hover:bg-[#FAF9F6] cursor-pointer shrink-0"
+                    className="px-3 py-2 bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[13px] font-medium hover:bg-[#FAF9F6] cursor-pointer shrink-0"
                   >
                     ＋ 新增
                   </button>
@@ -653,8 +709,12 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
         </div>
       </section>
 
-      {/* 底部固定列：今日預估/實際花費小計 ＋ 新增一站按鈕 */}
-      <footer className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] bg-[#FAF9F6]/95 backdrop-blur-xs border-t border-[#E2E2DF] px-4 pt-2.5 pb-[calc(12px+env(safe-area-inset-bottom))] z-20 flex items-center justify-between gap-3">
+      {/* 底部固定列：今日預估/實際花費小計 ＋ 新增一站按鈕（手機打字時自動退讓避免遮住輸入框） */}
+      <footer
+        className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] bg-[#FAF9F6]/95 backdrop-blur-xs border-t border-[#E2E2DF] px-4 pt-2.5 pb-[calc(12px+env(safe-area-inset-bottom))] z-20 flex items-center justify-between gap-3 ${
+          mobileTyping ? 'hidden' : ''
+        }`}
+      >
         <div className="min-w-0 num-tabular">
           <div className="text-[11px] text-[#666666]">
             今日預估 / 實際花費

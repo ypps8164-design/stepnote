@@ -18,6 +18,7 @@ import { PrintHandbook } from './components/PrintHandbook';
 import { TripSettingsModal } from './components/TripSettingsModal';
 import { WelcomeView } from './components/WelcomeView';
 import type { Day, PackingItem, StandaloneExpense, Trip } from './types/stepnote';
+import { useInlineInputStabilizer } from './utils/mobileViewport';
 import {
   clearSingleTripContent,
   duplicateTripObject,
@@ -34,6 +35,7 @@ type ScreenStage = 'landing' | 'welcome' | 'app';
 type TripTab = 'itinerary' | 'ledger' | 'checklist';
 
 export function App() {
+  useInlineInputStabilizer();
   const [trips, setTrips] = useState<Trip[]>(() => loadTripsFromStorage());
   const [screen, setScreen] = useState<ScreenStage>('landing');
   const [activeTripId, setActiveTripId] = useState<string | null>(null);

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
   --bg-desk: #F0EFEA;
   --bg-washi: #FAF9F6;
   --bg-surface: #FFFFFF;
@@ -27,6 +28,40 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior-y: none;
+}
+
+/* 確保所有輸入元件在手機深色系統模式與自動填入下皆清楚顯示墨黑字體與游標 */
+input,
+textarea,
+select {
+  color: #1A1A1A;
+  caret-color: #1A1A1A;
+  font-family: inherit;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #A3A3A3;
+  opacity: 1;
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: #1A1A1A !important;
+  box-shadow: 0 0 0px 1000px #FFFFFF inset !important;
+}
+
+@media (max-width: 640px) {
+  /* 手機版強制輸入框字級 >= 16px，徹底消除 iOS Safari 點擊輸入時自動放大與畫面亂跳 */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+    line-height: 1.45;
+  }
 }
 
 @media (max-width: 480px) {
@@ -55,7 +90,7 @@ body {
   scrollbar-width: none;
 }
 
-/* 彈窗與抽屜微動態 */
+/* 彈窗與抽屜微動態（手機粗指標裝置避免 transform 干擾 iOS 鍵盤游標定位） */
 @keyframes fadeIn {
   from {
     opacity: 0;
@@ -68,20 +103,26 @@ body {
 @keyframes slideUp {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.16s ease-out;
+  animation: fadeIn 0.14s ease-out;
 }
 
 .animate-slide-up {
-  animation: slideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: slideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (pointer: coarse) {
+  .animate-slide-up {
+    animation: fadeIn 0.14s ease-out;
+  }
 }
 
 /* 指令 4B：黑白手帳版 PDF 列印專屬樣式 (@media print) */

@@ -13,6 +13,8 @@ interface BufferBlockProps {
 }
 
 const TRANSIT_MODES = ['步行', '地鐵', 'JR', '公車', '計程車'];
+const TRAVEL_PRESET_MINS = [10, 15, 20, 30, 45];
+const BUFFER_PRESET_MINS = [0, 10, 15, 30];
 
 export const BufferBlock: React.FC<BufferBlockProps> = ({
   prevStep,
@@ -22,6 +24,9 @@ export const BufferBlock: React.FC<BufferBlockProps> = ({
 }) => {
   const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState(prevStep.travelMode || '地鐵');
+  const [showCustomMode, setShowCustomMode] = useState(
+    () => Boolean(prevStep.travelMode && !TRANSIT_MODES.includes(prevStep.travelMode))
+  );
   const [travelMin, setTravelMin] = useState(String(prevStep.travelAfterMin || 0));
   const [bufferMin, setBufferMin] = useState(String(prevStep.bufferAfterMin || 0));
 
@@ -29,7 +34,9 @@ export const BufferBlock: React.FC<BufferBlockProps> = ({
   const hasTransitOrBuffer = (prevStep.travelAfterMin || 0) > 0 || (prevStep.bufferAfterMin || 0) > 0;
 
   const openEditor = () => {
-    setMode(prevStep.travelMode || '地鐵');
+    const initialMode = prevStep.travelMode || '地鐵';
+    setMode(initialMode);
+    setShowCustomMode(!TRANSIT_MODES.includes(initialMode));
     setTravelMin(String(prevStep.travelAfterMin || 0));
     setBufferMin(String(prevStep.bufferAfterMin || 0));
     setEditing(true);
@@ -69,7 +76,7 @@ export const BufferBlock: React.FC<BufferBlockProps> = ({
                   {prevStep.bufferAfterMin > 0 ? ` ＋ 緩衝 ${prevStep.bufferAfterMin} 分` : ''}
                 </>
               ) : (
-                <span className="text-[#A3A3A3]">＋ 點擊填入交通移動與步間緩衝</span>
+                <span className="text-[#A3A3A3]">＋ 點擊點選交通移動與步間緩衝</span>
               )}
             </span>
 
@@ -80,10 +87,10 @@ export const BufferBlock: React.FC<BufferBlockProps> = ({
             )}
           </button>
         ) : (
-          <div className="p-3 border border-dashed border-[#1A1A1A] bg-white space-y-2.5 animate-fade-in">
-            <div className="flex items-center justify-between">
+          <div className="p-3.5 border border-dashed border-[#1A1A1A] bg-white space-y-3 animate-fade-in">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] font-medium text-[#1A1A1A]">
-                步間留白設定（交通與緩衝）
+                步間留白設定（點選即套用，免打字）
               </span>
               {conflict.hasConflict && (
                 <span className="px-2 py-0.5 bg-[#1A1A1A] text-white text-[11px] num-tabular">
@@ -92,60 +99,123 @@ export const BufferBlock: React.FC<BufferBlockProps> = ({
               )}
             </div>
 
-            {/* 移動方式快選 */}
-            <div className="flex flex-wrap gap-1.5">
-              {TRANSIT_MODES.map((preset) => (
+            {/* 移動方式點選（移除原本擠在旁邊看不見字的極窄輸入框，改為按「自訂」才展開全寬輸入框） */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-1.5">
+                {TRANSIT_MODES.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setMode(preset);
+                      setShowCustomMode(false);
+                    }}
+                    className={`px-2.5 py-1.5 text-[12px] border cursor-pointer ${
+                      !showCustomMode && mode === preset
+                        ? 'bg-[#1A1A1A] text-white border-[#1A1A1A] font-medium'
+                        : 'bg-[#FAF9F6] text-[#666666] border-[#E2E2DF] hover:border-[#1A1A1A]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
                 <button
-                  key={preset}
                   type="button"
-                  onClick={() => setMode(preset)}
-                  className={`px-2 py-1 text-[11px] border cursor-pointer ${
-                    mode === preset
-                      ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
-                      : 'bg-white text-[#666666] border-[#E2E2DF] hover:border-[#1A1A1A]'
+                  onClick={() => {
+                    setShowCustomMode(true);
+                    if (TRANSIT_MODES.includes(mode)) setMode('');
+                  }}
+                  className={`px-2.5 py-1.5 text-[12px] border cursor-pointer ${
+                    showCustomMode
+                      ? 'bg-[#1A1A1A] text-white border-[#1A1A1A] font-medium'
+                      : 'bg-white text-[#666666] border-dashed border-[#A3A3A3] hover:border-[#1A1A1A]'
                   }`}
                 >
-                  {preset}
+                  自訂方式
                 </button>
-              ))}
+              </div>
+
+              {showCustomMode && (
+                <input
+                  type="text"
+                  enterKeyHint="done"
+                  aria-label="自訂移動方式"
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value)}
+                  placeholder="輸入移動方式（例如：新幹線、渡輪、包車）"
+                  className="w-full px-3 py-2 bg-white border border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A]"
+                />
+              )}
+            </div>
+
+            {/* 移動時間：快選按鈕 ＋ 清楚數字框 */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-medium text-[#666666]">
+                  移動時間（分）
+                </label>
+                <div className="flex flex-wrap gap-1">
+                  {TRAVEL_PRESET_MINS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setTravelMin(String(m))}
+                      className={`px-2 py-0.5 text-[11px] border num-tabular cursor-pointer ${
+                        Number(travelMin) === m
+                          ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
+                          : 'bg-[#FAF9F6] text-[#666666] border-[#E2E2DF]'
+                      }`}
+                    >
+                      {m}分
+                    </button>
+                  ))}
+                </div>
+              </div>
               <input
-                type="text"
-                aria-label="自訂移動方式"
-                value={mode}
-                onChange={(e) => setMode(e.target.value)}
-                placeholder="自訂方式"
-                className="w-20 px-2 py-1 text-[11px] bg-[#FAF9F6] border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none"
+                type="number"
+                inputMode="numeric"
+                enterKeyHint="done"
+                min={0}
+                max={600}
+                value={travelMin}
+                onChange={(e) => setTravelMin(e.target.value)}
+                className="w-full px-3 py-2 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A] num-tabular"
               />
             </div>
 
-            {/* 時間輸入 */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[11px] text-[#666666] mb-1">
-                  移動時間（分）
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={600}
-                  value={travelMin}
-                  onChange={(e) => setTravelMin(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E2E2DF] focus:border-[#1A1A1A] focus:bg-white outline-none text-[13px] num-tabular"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-[#666666] mb-1">
+            {/* 緩衝時間：快選按鈕 ＋ 清楚數字框 */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-medium text-[#666666]">
                   緩衝留白（分）
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={600}
-                  value={bufferMin}
-                  onChange={(e) => setBufferMin(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E2E2DF] focus:border-[#1A1A1A] focus:bg-white outline-none text-[13px] num-tabular"
-                />
+                <div className="flex flex-wrap gap-1">
+                  {BUFFER_PRESET_MINS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setBufferMin(String(m))}
+                      className={`px-2 py-0.5 text-[11px] border num-tabular cursor-pointer ${
+                        Number(bufferMin) === m
+                          ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
+                          : 'bg-[#FAF9F6] text-[#666666] border-[#E2E2DF]'
+                      }`}
+                    >
+                      {m}分
+                    </button>
+                  ))}
+                </div>
               </div>
+              <input
+                type="number"
+                inputMode="numeric"
+                enterKeyHint="done"
+                min={0}
+                max={600}
+                value={bufferMin}
+                onChange={(e) => setBufferMin(e.target.value)}
+                className="w-full px-3 py-2 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A] num-tabular"
+              />
             </div>
 
             {conflict.hasConflict && onAutoShiftNextStep && conflict.earliestNextMin < 1440 && (
@@ -158,7 +228,7 @@ export const BufferBlock: React.FC<BufferBlockProps> = ({
                   );
                   setEditing(false);
                 }}
-                className="w-full py-1.5 px-2.5 bg-[#FAF9F6] border border-[#1A1A1A] text-[#1A1A1A] text-[12px] hover:bg-white cursor-pointer num-tabular"
+                className="w-full py-2 px-2.5 bg-[#FAF9F6] border border-[#1A1A1A] text-[#1A1A1A] text-[12px] hover:bg-white cursor-pointer num-tabular"
               >
                 一鍵將下一站「{nextStep.title}」順延至 {conflict.earliestNextTime}
               </button>
@@ -168,14 +238,14 @@ export const BufferBlock: React.FC<BufferBlockProps> = ({
               <button
                 type="button"
                 onClick={() => setEditing(false)}
-                className="px-3 py-1 border border-[#E2E2DF] text-[12px] text-[#666666] hover:border-[#1A1A1A] hover:text-[#1A1A1A] cursor-pointer"
+                className="px-3.5 py-1.5 border border-[#E2E2DF] bg-white text-[13px] text-[#666666] hover:border-[#1A1A1A] hover:text-[#1A1A1A] cursor-pointer"
               >
                 取消
               </button>
               <button
                 type="button"
                 onClick={handleSave}
-                className="px-3 py-1 bg-[#1A1A1A] text-white text-[12px] font-medium cursor-pointer"
+                className="px-4 py-1.5 bg-[#1A1A1A] text-white text-[13px] font-medium cursor-pointer"
               >
                 套用
               </button>

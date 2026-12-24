@@ -1,6 +1,7 @@
 import { ArrowLeftRight, Plus, X } from 'lucide-react';
 import React from 'react';
 import type { Step } from '../types/stepnote';
+import { useLockBodyScroll } from '../utils/mobileViewport';
 
 interface SwapBackupModalProps {
   open: boolean;
@@ -19,6 +20,7 @@ export const SwapBackupModal: React.FC<SwapBackupModalProps> = ({
   onSwapWithMust,
   onInsertDirectly,
 }) => {
+  useLockBodyScroll(Boolean(open && backupStep));
   if (!open || !backupStep) return null;
 
   return (

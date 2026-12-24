@@ -1,4 +1,5 @@
 import React from 'react';
+import { useLockBodyScroll } from '../utils/mobileViewport';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -23,6 +24,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onSecondaryAction,
   onCancel,
 }) => {
+  useLockBodyScroll(open);
   if (!open) return null;
 
   return (

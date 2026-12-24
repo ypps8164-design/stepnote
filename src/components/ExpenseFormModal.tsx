@@ -1,7 +1,9 @@
-import { Trash2, X } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import React, { useState } from 'react';
 import type { StandaloneExpense, Trip, UnifiedExpenseItem } from '../types/stepnote';
+import { isCoarseTouchDevice } from '../utils/mobileViewport';
 import { generateId } from '../utils/time';
+import { MobileModalSheet } from './MobileModalSheet';
 
 interface ExpenseFormModalProps {
   open: boolean;
@@ -23,6 +25,8 @@ interface ExpenseFormModalProps {
   ) => void;
 }
 
+const EXPENSE_TITLE_PRESETS = ['機票', '住宿飯店', 'eSIM 網卡', '交通西瓜卡', '共乘計程車', '餐飲零食'];
+
 export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = (props) => {
   if (!props.open) return null;
   return <ExpenseFormInner {...props} />;
@@ -38,6 +42,7 @@ const ExpenseFormInner: React.FC<ExpenseFormModalProps> = ({
   onUpdateStepExpense,
 }) => {
   const isStepSource = editingItem?.sourceType === 'step';
+  const [shouldDesktopAutofocus] = useState(() => !editingItem && !isCoarseTouchDevice());
 
   const [title, setTitle] = useState(editingItem?.title ?? '');
   const [dayNumberValue, setDayNumberValue] = useState<string>(() => {
@@ -135,235 +140,244 @@ const ExpenseFormInner: React.FC<ExpenseFormModalProps> = ({
     onClose();
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1A1A1A]/45 sm:px-4 animate-fade-in"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="expense-form-title"
-      onClick={onClose}
-    >
-      <form
-        onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[460px] max-h-[92dvh] overflow-y-auto bg-white border-t sm:border border-[#1A1A1A] p-5 pb-[calc(20px+env(safe-area-inset-bottom))] sm:pb-5 animate-slide-up"
-      >
-        <div className="flex items-center justify-between pb-3 border-b border-[#E2E2DF]">
-          <div>
-            {isStepSource && editingItem && (
-              <p className="text-[11px] text-[#666666] num-tabular">
-                來自行程卡片 · Day {editingItem.dayNumber}
-              </p>
-            )}
-            <h2 id="expense-form-title" className="font-serif-jp text-[18px] font-semibold text-[#1A1A1A]">
-              {editingItem ? '編輯消費與分帳' : '記一筆旅費'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            aria-label="關閉記帳視窗"
-            onClick={onClose}
-            className="p-1.5 text-[#666666] hover:text-[#1A1A1A] cursor-pointer"
-          >
-            <X className="w-5 h-5" strokeWidth={1.5} />
-          </button>
-        </div>
+  const footerContent = (
+    <div className="flex items-center gap-2">
+      {editingItem && (
+        <button
+          type="button"
+          onClick={handleRemove}
+          className="py-2.5 px-3 bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] text-[#666666] hover:text-[#1A1A1A] text-[13px] inline-flex items-center gap-1 cursor-pointer"
+        >
+          <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+          {isStepSource ? '清除金額' : '刪除'}
+        </button>
+      )}
 
-        <div className="space-y-4 mt-4">
-          {/* 項目名稱與歸屬天數 */}
-          <div>
-            <label htmlFor="input-expense-title" className="block text-[12px] font-medium text-[#666666] mb-1">
-              消費項目名稱
-            </label>
-            <input
-              id="input-expense-title"
-              type="text"
-              disabled={isStepSource}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：來回機票、eSIM 網卡、夜間共乘計程車"
-              autoFocus={!editingItem}
-              className="w-full px-3 py-2 bg-[#FAF9F6] border border-[#E2E2DF] focus:border-[#1A1A1A] focus:bg-white outline-none text-[14px] disabled:opacity-70"
-            />
-          </div>
+      <button
+        type="button"
+        onClick={onClose}
+        className="flex-1 py-2.5 px-4 bg-white border border-[#E2E2DF] text-[#666666] text-[14px] hover:border-[#1A1A1A] hover:text-[#1A1A1A] cursor-pointer"
+      >
+        取消
+      </button>
+
+      <button
+        type="submit"
+        id="btn-save-expense"
+        className="flex-1 py-2.5 px-4 bg-[#1A1A1A] text-white text-[14px] font-medium hover:bg-[#333333] cursor-pointer"
+      >
+        儲存帳目
+      </button>
+    </div>
+  );
+
+  return (
+    <MobileModalSheet
+      titleId="expense-form-title"
+      title={editingItem ? '編輯消費與分帳' : '記一筆旅費'}
+      eyebrow={
+        isStepSource && editingItem
+          ? `來自行程卡片 · Day ${editingItem.dayNumber}`
+          : undefined
+      }
+      onClose={onClose}
+      onSubmitForm={handleSubmit}
+      footer={footerContent}
+    >
+      <div className="space-y-4">
+        {/* 項目名稱與常見消費快選（減少手機打字） */}
+        <div>
+          <label htmlFor="input-expense-title" className="block text-[12px] font-medium text-[#1A1A1A] mb-1">
+            消費項目名稱
+          </label>
+          <input
+            id="input-expense-title"
+            type="text"
+            enterKeyHint="done"
+            disabled={isStepSource}
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              if (errorMsg) setErrorMsg('');
+            }}
+            placeholder="例如：來回機票、eSIM 網卡、計程車"
+            autoFocus={shouldDesktopAutofocus}
+            className="w-full px-3 py-2.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] text-[#1A1A1A] disabled:bg-[#FAF9F6] disabled:opacity-75"
+          />
 
           {!isStepSource && (
-            <div>
-              <label htmlFor="select-expense-day" className="block text-[12px] font-medium text-[#666666] mb-1">
-                歸屬天數
-              </label>
-              <select
-                id="select-expense-day"
-                value={dayNumberValue}
-                onChange={(e) => setDayNumberValue(e.target.value)}
-                className="w-full px-3 py-2 bg-[#FAF9F6] border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[13px] num-tabular"
-              >
-                <option value="common">行前／整趟共通花費</option>
-                {trip.days.map((d) => (
-                  <option key={d.dayNumber} value={String(d.dayNumber)}>
-                    Day {d.dayNumber} {d.subtitle ? `· ${d.subtitle}` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* 金額與幣別 */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label htmlFor="input-expense-amount" className="text-[12px] font-medium text-[#666666]">
-                實際金額 *
-              </label>
-              {currencyChoices.length > 1 && (
-                <div className="flex border border-[#E2E2DF]">
-                  {currencyChoices.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setCurrency(c)}
-                      className={`px-2.5 py-0.5 text-[11px] num-tabular cursor-pointer ${
-                        currency === c
-                          ? 'bg-[#1A1A1A] text-white'
-                          : 'bg-white text-[#666666]'
-                      }`}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center bg-[#FAF9F6] border border-[#E2E2DF] focus-within:border-[#1A1A1A] focus-within:bg-white px-3 py-2">
-              <span className="text-[13px] font-medium text-[#666666] mr-2 num-tabular">
-                {currency}
-              </span>
-              <input
-                id="input-expense-amount"
-                type="number"
-                min={0}
-                step="any"
-                value={actualAmount}
-                onChange={(e) => setActualAmount(e.target.value)}
-                placeholder="0"
-                className="w-full bg-transparent outline-none text-[16px] font-semibold text-[#1A1A1A] num-tabular"
-              />
-            </div>
-          </div>
-
-          {/* 代墊付款人 */}
-          <div>
-            <span className="block text-[12px] font-medium text-[#666666] mb-1.5">
-              誰先代墊付款？
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {trip.members.map((m) => (
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {EXPENSE_TITLE_PRESETS.map((preset) => (
                 <button
-                  key={m}
+                  key={preset}
                   type="button"
-                  onClick={() => setPaidBy(m)}
-                  className={`py-2 px-2.5 text-[13px] border text-center cursor-pointer truncate ${
-                    paidBy === m
-                      ? 'bg-[#1A1A1A] text-white border-[#1A1A1A] font-medium'
+                  onClick={() => setTitle(preset)}
+                  className={`px-2.5 py-1 text-[11px] border cursor-pointer ${
+                    title === preset
+                      ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
                       : 'bg-[#FAF9F6] text-[#666666] border-[#E2E2DF] hover:border-[#1A1A1A]'
                   }`}
                 >
-                  {m}
+                  {preset}
                 </button>
               ))}
             </div>
-          </div>
-
-          {/* 分攤對象 */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[12px] font-medium text-[#666666]">
-                由誰分攤？（已選 {splitAmong.length} 人均分）
-              </span>
-              {splitAmong.length < trip.members.length && (
-                <button
-                  type="button"
-                  onClick={() => setSplitAmong([...trip.members])}
-                  className="text-[11px] text-[#1A1A1A] underline cursor-pointer"
-                >
-                  全體均分
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {trip.members.map((m) => {
-                const checked = splitAmong.includes(m);
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => toggleSplitMember(m)}
-                    className={`py-2 px-2.5 text-[13px] border text-center cursor-pointer truncate ${
-                      checked
-                        ? 'bg-white text-[#1A1A1A] border-[#1A1A1A] font-medium'
-                        : 'bg-[#FAF9F6] text-[#A3A3A3] border-[#E2E2DF]'
-                    }`}
-                  >
-                    {checked ? '✓ ' : ''}
-                    {m}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {!isStepSource && (
-            <div>
-              <label htmlFor="input-expense-memo" className="block text-[12px] font-medium text-[#666666] mb-1">
-                備註（選填）
-              </label>
-              <input
-                id="input-expense-memo"
-                type="text"
-                value={memo}
-                onChange={(e) => setMemo(e.target.value)}
-                placeholder="例如：刷海外回饋卡、含行李加購..."
-                className="w-full px-3 py-2 bg-[#FAF9F6] border border-[#E2E2DF] focus:border-[#1A1A1A] focus:bg-white outline-none text-[13px]"
-              />
-            </div>
           )}
         </div>
 
-        {errorMsg && (
-          <div className="mt-3 px-3 py-2 bg-[#1A1A1A] text-white text-[12px]">
-            ! {errorMsg}
+        {/* 金額與幣別 */}
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label htmlFor="input-expense-amount" className="text-[12px] font-medium text-[#1A1A1A]">
+              實際金額 *
+            </label>
+            {currencyChoices.length > 1 && (
+              <div className="flex border border-[#1A1A1A]">
+                {currencyChoices.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCurrency(c)}
+                    className={`px-2.5 py-0.5 text-[12px] num-tabular cursor-pointer ${
+                      currency === c
+                        ? 'bg-[#1A1A1A] text-white font-medium'
+                        : 'bg-white text-[#666666]'
+                    }`}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center bg-white border border-[#E2E2DF] focus-within:border-[#1A1A1A] px-3 py-2.5">
+            <span className="text-[13px] font-medium text-[#666666] mr-2 num-tabular">
+              {currency}
+            </span>
+            <input
+              id="input-expense-amount"
+              type="number"
+              inputMode="decimal"
+              enterKeyHint="done"
+              min={0}
+              step="any"
+              value={actualAmount}
+              onChange={(e) => {
+                setActualAmount(e.target.value);
+                if (errorMsg) setErrorMsg('');
+              }}
+              placeholder="0"
+              className="w-full bg-transparent outline-none text-[18px] font-semibold text-[#1A1A1A] num-tabular"
+            />
+          </div>
+        </div>
+
+        {!isStepSource && (
+          <div>
+            <label htmlFor="select-expense-day" className="block text-[12px] font-medium text-[#666666] mb-1">
+              歸屬天數
+            </label>
+            <select
+              id="select-expense-day"
+              value={dayNumberValue}
+              onChange={(e) => setDayNumberValue(e.target.value)}
+              className="w-full min-h-[44px] px-3 py-2.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A] num-tabular"
+            >
+              <option value="common">行前／整趟共通花費</option>
+              {trip.days.map((d) => (
+                <option key={d.dayNumber} value={String(d.dayNumber)}>
+                  Day {d.dayNumber} {d.subtitle ? `· ${d.subtitle}` : ''}
+                </option>
+              ))}
+            </select>
           </div>
         )}
 
-        <div className="mt-5 pt-3.5 border-t border-[#E2E2DF] flex items-center gap-2">
-          {editingItem && (
-            <button
-              type="button"
-              onClick={handleRemove}
-              className="py-2.5 px-3 bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] text-[#666666] hover:text-[#1A1A1A] text-[13px] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
-              {isStepSource ? '清除金額' : '刪除'}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 px-4 bg-white border border-[#E2E2DF] text-[#666666] text-[14px] hover:border-[#1A1A1A] hover:text-[#1A1A1A] cursor-pointer"
-          >
-            取消
-          </button>
-
-          <button
-            type="submit"
-            id="btn-save-expense"
-            className="flex-1 py-2.5 px-4 bg-[#1A1A1A] text-white text-[14px] font-medium hover:bg-[#333333] cursor-pointer"
-          >
-            儲存帳目
-          </button>
+        {/* 代墊付款人 */}
+        <div>
+          <span className="block text-[12px] font-medium text-[#666666] mb-1.5">
+            誰先代墊付款？
+          </span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {trip.members.map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setPaidBy(m)}
+                className={`py-2.5 px-2.5 text-[13px] border text-center cursor-pointer truncate ${
+                  paidBy === m
+                    ? 'bg-[#1A1A1A] text-white border-[#1A1A1A] font-medium'
+                    : 'bg-[#FAF9F6] text-[#666666] border-[#E2E2DF] hover:border-[#1A1A1A]'
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
         </div>
-      </form>
-    </div>
+
+        {/* 分攤對象 */}
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[12px] font-medium text-[#666666]">
+              由誰分攤？（已選 {splitAmong.length} 人均分）
+            </span>
+            {splitAmong.length < trip.members.length && (
+              <button
+                type="button"
+                onClick={() => setSplitAmong([...trip.members])}
+                className="text-[11px] text-[#1A1A1A] underline cursor-pointer"
+              >
+                全體均分
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {trip.members.map((m) => {
+              const checked = splitAmong.includes(m);
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => toggleSplitMember(m)}
+                  className={`py-2.5 px-2.5 text-[13px] border text-center cursor-pointer truncate ${
+                    checked
+                      ? 'bg-white text-[#1A1A1A] border-[#1A1A1A] font-medium'
+                      : 'bg-[#FAF9F6] text-[#A3A3A3] border-[#E2E2DF]'
+                  }`}
+                >
+                  {checked ? '✓ ' : ''}
+                  {m}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {!isStepSource && (
+          <div>
+            <label htmlFor="input-expense-memo" className="block text-[12px] font-medium text-[#666666] mb-1">
+              備註（選填）
+            </label>
+            <input
+              id="input-expense-memo"
+              type="text"
+              enterKeyHint="done"
+              value={memo}
+              onChange={(e) => setMemo(e.target.value)}
+              placeholder="例如：刷海外回饋卡、含行李加購..."
+              className="w-full px-3 py-2.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A]"
+            />
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="px-3 py-2 bg-[#1A1A1A] text-white text-[12px]">
+            ! {errorMsg}
+          </div>
+        )}
+      </div>
+    </MobileModalSheet>
   );
 };
