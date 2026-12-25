@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stepnote-pwa-v3';
+const CACHE_NAME = 'stepnote-pwa-v4';
 
 const APP_SHELL_ASSETS = [
   '/',
@@ -43,6 +43,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // 1. 頁面導覽請求：網路優先，無網路時退回快取的 index.html 確保離線可開啟並讀取 localStorage
   if (request.mode === 'navigate') {

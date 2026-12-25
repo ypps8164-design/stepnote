@@ -598,15 +598,63 @@ export function App() {
     ? Math.min(activeTrip.daysCount, selectedDayMap[activeTrip.id] || 1)
     : 1;
 
-  // 1. 響應式寬版日系品牌形象首頁（依使用者選擇保留）
+  const handleAddReminderToRecentTrip = (reminderText: string) => {
+    const target = trips[0];
+    if (!target) return;
+    updateSingleTrip(target.id, (t) => ({
+      ...t,
+      days: t.days.map((d, idx) => {
+        if (idx !== 0) return d;
+        const alreadyExists = d.note.reminders.some((r) => r.text === reminderText);
+        if (alreadyExists) return d;
+        return {
+          ...d,
+          note: {
+            ...d.note,
+            reminders: [
+              ...d.note.reminders,
+              { id: generateId('rem'), text: reminderText, done: false },
+            ],
+          },
+        };
+      }),
+    }));
+    showToast(`已加入《${target.title}》Day 1 今日便條與清單`);
+  };
+
+  const handleApplyLiveRateToRecentTrip = (liveRate: number) => {
+    const target = trips[0];
+    if (!target || liveRate <= 0) return;
+    updateSingleTrip(target.id, (t) => ({
+      ...t,
+      exchangeRate: liveRate,
+      settledTransfers: liveRate !== t.exchangeRate ? [] : t.settledTransfers,
+    }));
+    showToast(`已將《${target.title}》匯率更新為 ${liveRate}`);
+  };
+
+  // 1. 響應式寬版日系品牌形象首頁（整合日本最新旅行資訊與新制分享中心）
   if (screen === 'landing') {
     return (
-      <LandingView
-        trips={trips}
-        onStartApp={handleEnterFromLanding}
-        onOpenWelcome={handleOpenWelcome}
-        onOpenRecentTrip={handleOpenRecentTripFromLanding}
-      />
+      <>
+        <LandingView
+          trips={trips}
+          onStartApp={handleEnterFromLanding}
+          onOpenWelcome={handleOpenWelcome}
+          onOpenRecentTrip={handleOpenRecentTripFromLanding}
+          onAddReminderToRecentTrip={handleAddReminderToRecentTrip}
+          onApplyLiveRateToRecentTrip={handleApplyLiveRateToRecentTrip}
+        />
+        {toastMsg && (
+          <div
+            role="status"
+            id="global-toast"
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg bg-[#1A1A1A] text-white text-[12px] tracking-wide border border-white/20 animate-fade-in pointer-events-none"
+          >
+            {toastMsg}
+          </div>
+        )}
+      </>
     );
   }
 

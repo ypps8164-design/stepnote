@@ -2,12 +2,15 @@ import { ArrowRight, BookOpen } from 'lucide-react';
 import React from 'react';
 import type { Trip } from '../types/stepnote';
 import { formatTripDateRange } from '../utils/time';
+import { JapanTravelFeedCard } from './JapanTravelFeedCard';
 
 interface LandingViewProps {
   trips: Trip[];
   onStartApp: () => void;
   onOpenWelcome: () => void;
   onOpenRecentTrip: (tripId: string) => void;
+  onAddReminderToRecentTrip?: (reminderText: string) => void;
+  onApplyLiveRateToRecentTrip?: (rate: number) => void;
 }
 
 export const LandingView: React.FC<LandingViewProps> = ({
@@ -15,6 +18,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
   onStartApp,
   onOpenWelcome,
   onOpenRecentTrip,
+  onAddReminderToRecentTrip,
+  onApplyLiveRateToRecentTrip,
 }) => {
   const recentTrip = trips[0] || null;
 
@@ -27,7 +32,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <img
               src="/logo-mark.png"
               alt="步旅 StepNote Logo"
-              className="w-8 h-8 object-contain shrink-0"
+              className="w-8 h-8 rounded-lg object-contain shrink-0"
             />
             <div className="flex items-baseline gap-2.5 min-w-0">
               <span className="font-serif-jp text-[18px] font-bold tracking-wide text-[#1A1A1A]">
@@ -39,7 +44,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             </div>
           </div>
 
-          <nav className="flex items-center gap-2 sm:gap-5">
+          <nav className="flex items-center gap-2 sm:gap-5 shrink-0">
             <a
               href="#features"
               className="hidden md:inline-block text-[13px] text-[#666666] hover:text-[#1A1A1A] transition-colors"
@@ -56,7 +61,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               type="button"
               id="btn-nav-welcome"
               onClick={onOpenWelcome}
-              className="px-3 py-1.5 text-[12px] sm:text-[13px] text-[#1A1A1A] border border-[#E2E2DF] bg-white hover:border-[#1A1A1A] transition-colors cursor-pointer"
+              className="px-2.5 sm:px-3 py-1.5 rounded-lg text-[12px] sm:text-[13px] text-[#1A1A1A] border border-[#E2E2DF] bg-white hover:border-[#1A1A1A] transition-colors whitespace-nowrap cursor-pointer"
             >
               歡迎扉頁
             </button>
@@ -64,7 +69,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               type="button"
               id="btn-nav-enter-app"
               onClick={onStartApp}
-              className="px-3.5 py-1.5 bg-[#1A1A1A] text-white text-[12px] sm:text-[13px] font-medium hover:bg-[#333333] transition-colors cursor-pointer"
+              className="px-3 sm:px-3.5 py-1.5 rounded-lg bg-[#1A1A1A] text-white text-[12px] sm:text-[13px] font-medium hover:bg-[#333333] transition-colors whitespace-nowrap cursor-pointer"
             >
               進入書架
             </button>
@@ -75,9 +80,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
       {/* 主視覺雜誌跨頁區 (Hero Spread) */}
       <main className="flex-1">
         <section className="max-w-5xl mx-auto px-5 sm:px-8 pt-10 pb-14 md:pt-16 md:pb-20">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-12 items-center">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-10 items-start">
             {/* 左欄：品牌宣言與行動入口 */}
-            <div className="md:col-span-7 space-y-6">
+            <div className="md:col-span-7 space-y-6 md:pt-2">
               <p className="text-[11px] tracking-[0.24em] uppercase text-[#666666] num-tabular">
                 POCKET TRAVEL JOURNAL · FOR 2–4 COMPANIONS
               </p>
@@ -98,7 +103,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   type="button"
                   id="btn-hero-start"
                   onClick={onStartApp}
-                  className="py-3.5 px-7 bg-[#1A1A1A] text-white text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#333333] transition-colors cursor-pointer"
+                  className="py-3.5 px-7 rounded-xl bg-[#1A1A1A] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#333333] transition-colors cursor-pointer"
                 >
                   翻開我的手帳
                   <ArrowRight className="w-4 h-4" strokeWidth={1.8} />
@@ -108,7 +113,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   type="button"
                   id="btn-hero-welcome"
                   onClick={onOpenWelcome}
-                  className="py-3.5 px-6 bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[14px] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+                  className="py-3.5 px-6 rounded-xl bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[14px] font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#FAF9F6] transition-colors cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4" strokeWidth={1.6} />
                   閱讀歡迎導覽
@@ -122,7 +127,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     type="button"
                     id="btn-hero-recent-trip"
                     onClick={() => onOpenRecentTrip(recentTrip.id)}
-                    className="group inline-flex items-center gap-2.5 px-3.5 py-2 bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] text-left transition-colors cursor-pointer"
+                    className="group inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] text-left transition-colors cursor-pointer"
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-[#1A1A1A]" />
                     <span className="text-[12px] text-[#666666]">
@@ -168,48 +173,13 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
             </div>
 
-            {/* 右欄：和紙原畫視覺框 ＋ 手帳時間軸縮影 */}
+            {/* 右欄：日本最新旅行資訊與新制分享中心（取代原本無互動的靜態展示圖框） */}
             <div className="md:col-span-5">
-              <div className="bg-white border border-[#E2E2DF] p-4 sm:p-5">
-                <div className="border border-[#E2E2DF] overflow-hidden bg-[#FAF9F6]">
-                  <img
-                    src="/logo-washi.jpg"
-                    alt="步旅 StepNote 和紙富士山踏石標誌"
-                    className="w-full aspect-square object-cover block"
-                  />
-                </div>
-
-                <div className="mt-3.5 pt-3 border-t border-[#E2E2DF] flex items-center justify-between text-[11px] text-[#666666] num-tabular">
-                  <span className="font-serif-jp">
-                    図版 01 — 遠山、踏石與摺角手帳
-                  </span>
-                  <span>WASHI EDITION</span>
-                </div>
-
-                {/* 微型手帳時間軸紙片預覽 */}
-                <div className="mt-3.5 p-3.5 bg-[#FAF9F6] border border-[#E2E2DF] space-y-2">
-                  <div className="flex items-center justify-between text-[12px]">
-                    <span className="num-tabular font-semibold text-[#1A1A1A]">
-                      09:30 雷門・淺草寺
-                    </span>
-                    <span className="px-1.5 py-0.5 bg-[#1A1A1A] text-white text-[10px]">
-                      ● 必去
-                    </span>
-                  </div>
-                  <div className="px-2.5 py-1.5 border border-dashed border-[#A3A3A3] bg-white text-[11px] text-[#666666] flex items-center justify-between num-tabular">
-                    <span>步行 12 分 ＋ 緩衝 8 分</span>
-                    <span className="text-[#1A1A1A] font-medium">從容銜接</span>
-                  </div>
-                  <div className="flex items-center justify-between text-[12px] text-[#666666]">
-                    <span className="num-tabular">
-                      11:30 淺草今半 午間壽喜燒
-                    </span>
-                    <span className="num-tabular text-[#1A1A1A] font-medium">
-                      ¥ 16,200
-                    </span>
-                  </div>
-                </div>
-              </div>
+              <JapanTravelFeedCard
+                recentTrip={recentTrip}
+                onAddReminderToTrip={onAddReminderToRecentTrip}
+                onApplyLiveRateToTrip={onApplyLiveRateToRecentTrip}
+              />
             </div>
           </div>
         </section>
