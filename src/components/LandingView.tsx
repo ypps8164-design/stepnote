@@ -151,18 +151,18 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </div>
                 <div className="border-l border-[#E2E2DF] pl-4">
                   <div className="font-serif-jp text-[17px] font-bold text-[#1A1A1A] num-tabular">
-                    0 帳號
+                    離線可用
                   </div>
                   <div className="text-[12px] text-[#666666] mt-0.5">
-                    免登入離線即寫
+                    免登入即寫即存
                   </div>
                 </div>
                 <div className="border-l border-[#E2E2DF] pl-4">
                   <div className="font-serif-jp text-[17px] font-bold text-[#1A1A1A] num-tabular">
-                    JSON 傳遞
+                    跨裝置共編
                   </div>
                   <div className="text-[12px] text-[#666666] mt-0.5">
-                    旅伴間一鍵匯入
+                    電腦手機與旅伴同步
                   </div>
                 </div>
               </div>

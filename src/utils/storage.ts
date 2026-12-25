@@ -156,6 +156,11 @@ export function normalizeTrip(raw: Partial<Trip>): Trip {
           done: Boolean(p.done),
         })).filter((p) => Boolean(p.text))
       : createDefaultPackingList(),
+    ownerId: raw.ownerId ? String(raw.ownerId) : undefined,
+    memberUids: Array.isArray(raw.memberUids)
+      ? raw.memberUids.map(String).filter(Boolean).slice(0, 4)
+      : undefined,
+    inviteCode: raw.inviteCode ? String(raw.inviteCode) : undefined,
     createdAt: String(raw.createdAt || new Date().toISOString()),
     updatedAt: String(raw.updatedAt || new Date().toISOString()),
   };
@@ -192,7 +197,7 @@ export function saveTripsToStorage(trips: Trip[]): void {
 }
 
 /**
- * 複製單本手帳（深拷貝並賦予全新 ID）
+ * 複製單本手帳（深拷貝並賦予全新 ID，重設雲端共編歸屬）
  */
 export function duplicateTripObject(trip: Trip): Trip {
   const cloned = JSON.parse(JSON.stringify(trip)) as Trip;
@@ -201,6 +206,9 @@ export function duplicateTripObject(trip: Trip): Trip {
     ...cloned,
     id: generateId('trip'),
     title: `${trip.title}（副本）`,
+    ownerId: undefined,
+    memberUids: undefined,
+    inviteCode: undefined,
     createdAt: now,
     updatedAt: now,
   });

@@ -1,0 +1,270 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Collection trips (ID: ^[a-zA-Z0-9_-]{1,80}$) -> fields:
+//    - tripId: string (required, immutable, == doc ID, size 1..80)
+//    - ownerId: string (required, immutable, == request.auth.uid on create, size 1..128)
+//    - memberUids: list<string> (required, unique UIDs, size 1..4, always contains ownerId)
+//    - inviteCode: string (required, "" or ^[A-Z0-9]{8,16}$, size 0..16)
+//    - lastJoinProof: string (required, "" or "<uid>:<inviteCode>", size 0..160)
+//    - title: string (required, size 1..120)
+//    - startDate: string (required, size 1..20)
+//    - daysCount: int (required, 1..30)
+//    - tripJson: string (required, serialized Trip JSON, size 2..350000)
+//    - createdAtMs: int (required, immutable, > 0)
+//    - updatedAtMs: int (required, > 0)
+//    - updatedByUid: string (required, size 1..128)
+// 2. Collection trip_invites (ID: ^[A-Z0-9]{8,16}$) -> fields:
+//    - inviteCode: string (required, immutable, == doc ID, size 8..16)
+//    - tripId: string (required, immutable, size 1..80)
+//    - ownerId: string (required, immutable, == request.auth.uid on create, size 1..128)
+//    - tripTitle: string (required, size 1..120)
+//    - active: bool (required)
+//    - createdAtMs: int (required, immutable, > 0)
+//
+// Access Matrix:
+// - /trips/{tripId}:
+//   - get, list: owner or member (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberUids)
+//   - create: authenticated user setting ownerId == request.auth.uid, memberUids == [request.auth.uid], inviteCode == "", lastJoinProof == ""
+//   - update:
+//     (a) owner updating content or inviteCode (tripId, ownerId, createdAtMs immutable)
+//     (b) existing companion member updating content only (tripId, ownerId, createdAtMs, memberUids, inviteCode, lastJoinProof immutable)
+//     (c) existing non-owner companion self-leaving memberUids (-1 exact set difference)
+//     (d) invited non-member companion self-joining memberUids (+1 exact set union) with caller-bound proof lastJoinProof == request.auth.uid + ":" + resource.data.inviteCode and active /trip_invites/{inviteCode}
+//   - delete: owner only (resource.data.ownerId == request.auth.uid)
+// - /trip_invites/{inviteCode}:
+//   - get: any authenticated user performing exact secret-code point lookup (no PII stored)
+//   - list: denied (false) to prevent invite code enumeration
+//   - create: authenticated owner of existing /trips/{tripId}
+//   - update, delete: owner only (resource.data.ownerId == request.auth.uid)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidMemberUidsList(uids, ownerId) {
+      return uids is list
+        && uids.size() >= 1
+        && uids.size() <= 4
+        && uids.toSet().size() == uids.size()
+        && ownerId in uids
+        && uids[0] is string
+        && uids[0].size() >= 1
+        && uids[0].size() <= 128
+        && (uids.size() < 2 || (uids[1] is string && uids[1].size() >= 1 && uids[1].size() <= 128))
+        && (uids.size() < 3 || (uids[2] is string && uids[2].size() >= 1 && uids[2].size() <= 128))
+        && (uids.size() < 4 || (uids[3] is string && uids[3].size() >= 1 && uids[3].size() <= 128));
+    }
+
+    function isValidInviteCodeField(code) {
+      return code is string
+        && code.size() <= 16
+        && (code == '' || code.matches('^[A-Z0-9]{8,16}$'));
+    }
+
+    function isValidTripDoc(data, docId) {
+      return hasRequiredFields([
+          'tripId',
+          'ownerId',
+          'memberUids',
+          'inviteCode',
+          'lastJoinProof',
+          'title',
+          'startDate',
+          'daysCount',
+          'tripJson',
+          'createdAtMs',
+          'updatedAtMs',
+          'updatedByUid'
+        ])
+        && hasOnlyAllowedFields([
+          'tripId',
+          'ownerId',
+          'memberUids',
+          'inviteCode',
+          'lastJoinProof',
+          'title',
+          'startDate',
+          'daysCount',
+          'tripJson',
+          'createdAtMs',
+          'updatedAtMs',
+          'updatedByUid'
+        ])
+        && docId.size() >= 1
+        && docId.size() <= 80
+        && docId.matches('^[a-zA-Z0-9_-]+$')
+        && data.tripId is string
+        && data.tripId == docId
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && isValidMemberUidsList(data.memberUids, data.ownerId)
+        && isValidInviteCodeField(data.inviteCode)
+        && data.lastJoinProof is string
+        && data.lastJoinProof.size() <= 160
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.startDate is string
+        && data.startDate.size() >= 1
+        && data.startDate.size() <= 20
+        && data.daysCount is int
+        && data.daysCount >= 1
+        && data.daysCount <= 30
+        && data.tripJson is string
+        && data.tripJson.size() >= 2
+        && data.tripJson.size() <= 350000
+        && data.createdAtMs is int
+        && data.createdAtMs > 0
+        && data.updatedAtMs is int
+        && data.updatedAtMs > 0
+        && data.updatedByUid is string
+        && data.updatedByUid.size() >= 1
+        && data.updatedByUid.size() <= 128;
+    }
+
+    function isValidTripInvite(data, codeId) {
+      return hasRequiredFields([
+          'inviteCode',
+          'tripId',
+          'ownerId',
+          'tripTitle',
+          'active',
+          'createdAtMs'
+        ])
+        && hasOnlyAllowedFields([
+          'inviteCode',
+          'tripId',
+          'ownerId',
+          'tripTitle',
+          'active',
+          'createdAtMs'
+        ])
+        && codeId.matches('^[A-Z0-9]{8,16}$')
+        && data.inviteCode is string
+        && data.inviteCode == codeId
+        && data.tripId is string
+        && data.tripId.size() >= 1
+        && data.tripId.size() <= 80
+        && data.tripId.matches('^[a-zA-Z0-9_-]+$')
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.tripTitle is string
+        && data.tripTitle.size() >= 1
+        && data.tripTitle.size() <= 120
+        && data.active is bool
+        && data.createdAtMs is int
+        && data.createdAtMs > 0;
+    }
+
+    function isTripMember(data) {
+      return isAuthenticated()
+        && (data.ownerId == request.auth.uid || request.auth.uid in data.memberUids);
+    }
+
+    function isOwnerTripUpdate(tripId) {
+      return resource.data.ownerId == request.auth.uid
+        && isValidTripDoc(request.resource.data, tripId)
+        && areImmutableFieldsUnchanged(['tripId', 'ownerId', 'createdAtMs'])
+        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.memberUids.toSet().difference(resource.data.memberUids.toSet()).size() == 0;
+    }
+
+    function isCompanionContentUpdate(tripId) {
+      return request.auth.uid in resource.data.memberUids
+        && request.auth.uid != resource.data.ownerId
+        && isValidTripDoc(request.resource.data, tripId)
+        && areImmutableFieldsUnchanged([
+          'tripId',
+          'ownerId',
+          'createdAtMs',
+          'memberUids',
+          'inviteCode',
+          'lastJoinProof'
+        ])
+        && request.resource.data.updatedByUid == request.auth.uid;
+    }
+
+    function isCompanionSelfLeave(tripId) {
+      return request.auth.uid in resource.data.memberUids
+        && request.auth.uid != resource.data.ownerId
+        && isValidTripDoc(request.resource.data, tripId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
+        && request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
+        && request.resource.data.memberUids.size() == request.resource.data.memberUids.toSet().size()
+        && request.resource.data.memberUids.toSet() == resource.data.memberUids.toSet().difference([request.auth.uid].toSet());
+    }
+
+    function isInvitedCompanionSelfJoin(tripId) {
+      return !(request.auth.uid in resource.data.memberUids)
+        && resource.data.inviteCode.size() >= 8
+        && isValidTripDoc(request.resource.data, tripId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'lastJoinProof'])
+        && request.resource.data.lastJoinProof == request.auth.uid + ':' + resource.data.inviteCode
+        && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+        && request.resource.data.memberUids.size() == request.resource.data.memberUids.toSet().size()
+        && request.resource.data.memberUids.toSet() == resource.data.memberUids.toSet().union([request.auth.uid].toSet())
+        && exists(/databases/$(database)/documents/trip_invites/$(resource.data.inviteCode))
+        && get(/databases/$(database)/documents/trip_invites/$(resource.data.inviteCode)).data.active == true
+        && get(/databases/$(database)/documents/trip_invites/$(resource.data.inviteCode)).data.tripId == tripId;
+    }
+
+    match /trips/{tripId} {
+      allow get, list: if isTripMember(resource.data);
+
+      allow create: if isAuthenticated()
+        && isValidTripDoc(request.resource.data, tripId)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.memberUids == [request.auth.uid]
+        && request.resource.data.inviteCode == ''
+        && request.resource.data.lastJoinProof == ''
+        && request.resource.data.updatedByUid == request.auth.uid;
+
+      allow update: if isAuthenticated()
+        && (
+          isOwnerTripUpdate(tripId)
+          || isCompanionContentUpdate(tripId)
+          || isCompanionSelfLeave(tripId)
+          || isInvitedCompanionSelfJoin(tripId)
+        );
+
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /trip_invites/{inviteCode} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && isValidTripInvite(request.resource.data, inviteCode)
+        && request.resource.data.ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/trips/$(request.resource.data.tripId))
+        && get(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.ownerId == request.auth.uid;
+
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidTripInvite(request.resource.data, inviteCode)
+        && areImmutableFieldsUnchanged(['inviteCode', 'tripId', 'ownerId', 'createdAtMs']);
+
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+  }
+}

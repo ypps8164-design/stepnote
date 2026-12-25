@@ -543,8 +543,8 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
       {/* 時間軸主體（必去主行程 ＋ 步間留白） */}
       <section className="px-4 pt-5">
         <div className="flex items-center justify-between gap-2 mb-3">
-          <h3 className="text-[12px] font-semibold tracking-wider text-[#666666] num-tabular">
-            每日步履時間軸（{mustSteps.length} 站）
+          <h3 className="text-[13px] font-bold tracking-wide text-[#1A1A1A] num-tabular">
+            ● 每日必去行程（{mustSteps.length} 站）
           </h3>
 
           <button
@@ -558,7 +558,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
               }
               window.open(result.url, '_blank', 'noopener,noreferrer');
             }}
-            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[11px] font-medium hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[11px] font-medium hover:bg-[#FAF9F6] transition-colors cursor-pointer"
           >
             在 Google 地圖看本日路線
             <ArrowUpRight className="w-3 h-3" strokeWidth={1.7} />
@@ -566,13 +566,28 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
         </div>
 
         {mustSteps.length === 0 ? (
-          <div className="border border-dashed border-[#A3A3A3] bg-white/60 py-10 px-5 text-center">
-            <p className="font-serif-jp text-[15px] text-[#1A1A1A] mb-1">
-              Day {currentDay.dayNumber} 尚無排定主行程
-            </p>
-            <p className="text-[12px] text-[#666666]">
-              點擊右下角「＋ 新增一站」記錄第一處想去的地方。
-            </p>
+          <div className="rounded-xl border border-[#E2E2DF] bg-white py-9 px-5 text-center space-y-3">
+            <div>
+              <p className="font-serif-jp text-[15px] font-semibold text-[#1A1A1A] mb-1">
+                Day {currentDay.dayNumber} 尚無排定必去行程
+              </p>
+              <p className="text-[12.5px] text-[#666666]">
+                先排入今天確定想去的景點或餐廳，雨天替代方案可放進下方備案口袋。
+              </p>
+            </div>
+            <button
+              type="button"
+              id="btn-inline-add-must"
+              onClick={() => {
+                setEditingStep(null);
+                setDefaultModalStatus('must');
+                setStepModalOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#1A1A1A] text-white text-[13px] font-semibold hover:bg-[#333333] cursor-pointer"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2} />
+              新增必去行程
+            </button>
           </div>
         ) : (
           <div>
@@ -587,6 +602,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                   onMoveDown={() => handleMoveMustStep(step.id, 'down')}
                   onEdit={() => {
                     setEditingStep(step);
+                    setDefaultModalStatus('must');
                     setStepModalOpen(true);
                   }}
                 />
@@ -600,67 +616,90 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                 )}
               </React.Fragment>
             ))}
+
+            {/* 時間軸末端直覺接續按鈕：專責新增下一站必去行程 */}
+            <div className="flex items-stretch gap-3 mt-2">
+              <div className="w-[54px] shrink-0 flex justify-end pr-2">
+                <div className="w-px border-l border-dashed border-[#A3A3A3] h-4" />
+              </div>
+              <button
+                type="button"
+                id="btn-inline-add-must"
+                onClick={() => {
+                  setEditingStep(null);
+                  setDefaultModalStatus('must');
+                  setStepModalOpen(true);
+                }}
+                className="flex-1 py-2.5 px-3.5 rounded-xl bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2} />
+                在時間軸接續新增必去行程
+              </button>
+            </div>
           </div>
         )}
       </section>
 
-      {/* 雨天／體力備案區（Backup Drawer） */}
+      {/* 雨天／體力備案區（完全獨立的視覺區塊與新增按鈕，不與必去行程混用） */}
       <section className="px-4 pt-6 pb-4">
-        <div className="border-t border-[#E2E2DF] pt-4">
-          <div className="flex items-center justify-between mb-2.5">
+        <div className="rounded-2xl border border-dashed border-[#A3A3A3] bg-white/75 p-4">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               id="btn-toggle-backup-drawer"
               onClick={() => setBackupOpen((o) => !o)}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#1A1A1A] cursor-pointer"
+              className="flex items-center gap-2 text-left cursor-pointer min-w-0"
             >
-              <Umbrella className="w-3.5 h-3.5 text-[#666666]" strokeWidth={1.6} />
-              雨天／體力備案口袋（{backupSteps.length}）
-              {backupOpen ? (
-                <ChevronUp className="w-3.5 h-3.5 text-[#666666]" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-[#666666]" />
-              )}
+              <Umbrella className="w-4 h-4 text-[#1A1A1A] shrink-0" strokeWidth={1.7} />
+              <div className="min-w-0">
+                <div className="text-[14px] font-bold text-[#1A1A1A]">
+                  雨天／體力備案口袋（{backupSteps.length}）
+                </div>
+                <p className="text-[11.5px] text-[#666666] truncate">
+                  不佔時間軸 · 下雨或走累時一鍵替換必去行程
+                </p>
+              </div>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setEditingStep(null);
-                setDefaultModalStatus('backup');
-                setStepModalOpen(true);
-              }}
-              className="text-[12px] text-[#666666] hover:text-[#1A1A1A] underline cursor-pointer"
+              aria-label={backupOpen ? '收合備案口袋' : '展開備案口袋'}
+              onClick={() => setBackupOpen((o) => !o)}
+              className="p-1.5 text-[#666666] hover:text-[#1A1A1A] cursor-pointer shrink-0"
             >
-              ＋ 新增備案
+              {backupOpen ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
             </button>
           </div>
 
           {backupOpen && (
-            <div className="space-y-2.5">
+            <div className="mt-3.5 space-y-2.5">
               {backupSteps.length === 0 ? (
-                <div className="border border-dashed border-[#A3A3A3] px-3.5 py-3 text-[12px] text-[#A3A3A3]">
-                  尚無備案。可預先放入室內商場或咖啡館，旅途中下雨或走累時一鍵替換主行程。
+                <div className="rounded-xl bg-[#FAF9F6] border border-[#E2E2DF] px-3.5 py-3 text-[12px] text-[#666666] leading-relaxed">
+                  尚未放入備案。建議預先收錄 1～2 處室內商場、美術館或咖啡館，免排開始時間，臨時下雨就能隨時替換上場。
                 </div>
               ) : (
                 backupSteps.map((bStep) => (
                   <article
                     key={bStep.id}
                     id={`backup-card-${bStep.id}`}
-                    className="border border-dashed border-[#A3A3A3] bg-white/85 p-3.5"
+                    className="rounded-xl border border-dashed border-[#A3A3A3] bg-[#FAF9F6]/70 p-3.5"
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="inline-flex items-center gap-1 text-[11px] text-[#666666]">
                         <CategoryIcon category={bStep.category} className="w-3.5 h-3.5" />
-                        {STEP_CATEGORY_META[bStep.category].label} · 停留{' '}
+                        {STEP_CATEGORY_META[bStep.category].label} · 預估停留{' '}
                         <span className="num-tabular">{bStep.durationMin} 分</span>
                       </span>
-                      <span className="px-2 py-0.5 border border-dashed border-[#A3A3A3] text-[11px] text-[#666666]">
+                      <span className="px-2 py-0.5 rounded border border-dashed border-[#A3A3A3] bg-white text-[11px] text-[#666666]">
                         ○ 備案
                       </span>
                     </div>
 
-                    <h4 className="text-[14px] font-semibold text-[#1A1A1A]">
+                    <h4 className="text-[14.5px] font-semibold text-[#1A1A1A]">
                       {bStep.title}
                     </h4>
                     {bStep.memo && (
@@ -674,7 +713,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                         href={resolveGoogleMapsUrl(bStep.title, bStep.mapUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-0.5 text-[11px] text-[#666666] hover:text-[#1A1A1A]"
+                        className="inline-flex items-center gap-0.5 text-[11.5px] text-[#666666] hover:text-[#1A1A1A]"
                       >
                         導航
                         <ArrowUpRight className="w-3 h-3" />
@@ -685,31 +724,47 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                           type="button"
                           onClick={() => {
                             setEditingStep(bStep);
+                            setDefaultModalStatus('backup');
                             setStepModalOpen(true);
                           }}
-                          className="px-2.5 py-1 border border-[#E2E2DF] hover:border-[#1A1A1A] bg-white text-[11px] text-[#666666] hover:text-[#1A1A1A] cursor-pointer"
+                          className="px-2.5 py-1 rounded border border-[#E2E2DF] hover:border-[#1A1A1A] bg-white text-[11.5px] text-[#666666] hover:text-[#1A1A1A] cursor-pointer"
                         >
-                          編輯
+                          編輯備案
                         </button>
                         <button
                           type="button"
                           id={`btn-promote-backup-${bStep.id}`}
                           onClick={() => setSwapTargetBackup(bStep)}
-                          className="px-2.5 py-1 bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[11px] font-medium hover:bg-[#FAF9F6] cursor-pointer"
+                          className="px-2.5 py-1 rounded bg-white border border-[#1A1A1A] text-[#1A1A1A] text-[11.5px] font-semibold hover:bg-[#FAF9F6] cursor-pointer"
                         >
-                          設為主行程
+                          替換為主行程
                         </button>
                       </div>
                     </div>
                   </article>
                 ))
               )}
+
+              {/* 獨立醒目的「新增雨天／體力備案」專屬按鈕 */}
+              <button
+                type="button"
+                id="btn-add-backup"
+                onClick={() => {
+                  setEditingStep(null);
+                  setDefaultModalStatus('backup');
+                  setStepModalOpen(true);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-white border border-dashed border-[#1A1A1A] text-[#1A1A1A] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+              >
+                <Umbrella className="w-3.5 h-3.5" strokeWidth={1.8} />
+                ＋ 新增雨天／體力備案
+              </button>
             </div>
           )}
         </div>
       </section>
 
-      {/* 底部固定列：今日預估/實際花費小計 ＋ 新增一站按鈕（手機打字時自動退讓避免遮住輸入框） */}
+      {/* 底部固定列：今日預估/實際花費小計 ＋ 專責「新增必去行程」按鈕（手機打字時自動退讓避免遮住輸入框） */}
       <footer
         className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] bg-[#FAF9F6]/95 backdrop-blur-xs border-t border-[#E2E2DF] px-4 pt-2.5 pb-[calc(12px+env(safe-area-inset-bottom))] z-20 flex items-center justify-between gap-3 ${
           mobileTyping ? 'hidden' : ''
@@ -740,20 +795,20 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
             setDefaultModalStatus('must');
             setStepModalOpen(true);
           }}
-          className="shrink-0 h-11 px-4 rounded-full bg-[#1A1A1A] text-white text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-[#333333] active:opacity-90 transition-colors cursor-pointer"
+          className="shrink-0 h-11 px-4 rounded-xl bg-[#1A1A1A] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 hover:bg-[#333333] active:opacity-90 transition-colors cursor-pointer"
         >
-          <Plus className="w-4 h-4" strokeWidth={2} />
-          新增一站
+          <Plus className="w-4 h-4" strokeWidth={2.2} />
+          新增必去行程
         </button>
       </footer>
 
-      {/* 新增 / 編輯一站彈窗 */}
+      {/* 必去行程 ／ 雨天備案 各自專屬彈窗 */}
       <StepFormModal
         open={stepModalOpen}
         trip={trip}
         initialStep={editingStep}
         defaultStartTime={getDefaultNextStartTime(currentDay.steps)}
-        defaultStatus={defaultModalStatus}
+        formMode={defaultModalStatus}
         onClose={() => setStepModalOpen(false)}
         onSave={handleSaveStep}
         onDelete={handleDeleteStep}

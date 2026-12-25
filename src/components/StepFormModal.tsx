@@ -1,4 +1,14 @@
-import { ChevronDown, ChevronUp, ClipboardPaste, Link2, Minus, Plus, Trash2, X } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  ChevronDown,
+  ChevronUp,
+  ClipboardPaste,
+  Link2,
+  Minus,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import React, { useRef, useState } from 'react';
 import {
   STEP_CATEGORY_META,
@@ -18,7 +28,8 @@ interface StepFormModalProps {
   trip: Trip;
   initialStep?: Step | null;
   defaultStartTime: string;
-  defaultStatus?: StepStatus;
+  /** 專屬彈窗模式：'must' 為必去主行程，'backup' 為雨天／體力備案（兩者完全拆開不混在一起） */
+  formMode: StepStatus;
   onClose: () => void;
   onSave: (step: Step) => void;
   onDelete?: (stepId: string) => void;
@@ -36,16 +47,18 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
   trip,
   initialStep,
   defaultStartTime,
-  defaultStatus = 'must',
+  formMode,
   onClose,
   onSave,
   onDelete,
 }) => {
+  const activeMode: StepStatus = initialStep?.status ?? formMode;
+  const isBackupMode = activeMode === 'backup';
+
   const exp = initialStep?.expense;
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const [shouldDesktopAutofocus] = useState(() => !initialStep && !isCoarseTouchDevice());
 
-  const [status, setStatus] = useState<StepStatus>(initialStep?.status ?? defaultStatus);
   const [category, setCategory] = useState<StepCategory>(initialStep?.category ?? 'spot');
   const [quickMapsInput, setQuickMapsInput] = useState('');
   const [quickMapsHint, setQuickMapsHint] = useState<string>('');
@@ -71,9 +84,9 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
     return filtered && filtered.length > 0 ? filtered : [...trip.members];
   });
 
-  // 選填區摺疊狀態：預設收合減少手機打字欄位干擾，若原本已有資料則自動展開
+  // 備案模式下備註預設展開（方便直接寫「下雨室內替代方案」），必去模式預設收合保持精簡
   const [showExtraFields, setShowExtraFields] = useState<boolean>(() =>
-    Boolean(initialStep?.memo || initialStep?.mapUrl)
+    Boolean(isBackupMode || initialStep?.memo || initialStep?.mapUrl)
   );
   const [showExpenseFields, setShowExpenseFields] = useState<boolean>(() =>
     Boolean((exp?.estimatedAmount ?? 0) > 0 || (exp?.actualAmount ?? 0) > 0)
@@ -115,7 +128,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
         handleQuickMapsChange(text.trim());
       }
     } catch {
-      // 若瀏覽器權限未允許剪貼簿讀取，使用者仍可直接貼入輸入框
+      // ignore permission rejection
     }
   };
 
@@ -126,19 +139,18 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
 
   const toggleSplitMember = (member: string) => {
     if (splitAmong.includes(member)) {
-      if (splitAmong.length <= 1) return; // 至少保留 1 人分攤
+      if (splitAmong.length <= 1) return;
       setSplitAmong(splitAmong.filter((m) => m !== member));
     } else {
       setSplitAmong([...splitAmong, member]);
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const buildStepPayload = (targetStatus: StepStatus): Step | null => {
     if (!title.trim()) {
-      setErrorMsg('請輸入地點或行程名稱。');
+      setErrorMsg(targetStatus === 'backup' ? '請輸入備案地點名稱。' : '請輸入必去地點或行程名稱。');
       titleInputRef.current?.focus();
-      return;
+      return null;
     }
 
     const estNum = estimatedAmount.trim() ? Number.parseFloat(estimatedAmount) : undefined;
@@ -146,17 +158,17 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
 
     if (actNum !== undefined && actNum > 0 && splitAmong.length === 0) {
       setErrorMsg('填寫實際花費時，請至少勾選 1 位分攤旅伴。');
-      return;
+      return null;
     }
 
     const hasAnyExpense = (estNum !== undefined && estNum > 0) || (actNum !== undefined && actNum > 0);
 
-    const stepObj: Step = {
+    return {
       id: initialStep?.id || generateId('step'),
-      status,
+      status: targetStatus,
       category,
       title: title.trim(),
-      startTime: startTime || '09:00',
+      startTime: startTime || defaultStartTime || '09:00',
       durationMin: Math.max(0, Number.parseInt(durationMin, 10) || 0),
       mapUrl: mapUrl.trim(),
       memo: memo.trim(),
@@ -173,7 +185,20 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
           }
         : undefined,
     };
+  };
 
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const stepObj = buildStepPayload(activeMode);
+    if (!stepObj) return;
+    onSave(stepObj);
+    onClose();
+  };
+
+  const handleConvertStatus = () => {
+    const nextStatus: StepStatus = isBackupMode ? 'must' : 'backup';
+    const stepObj = buildStepPayload(nextStatus);
+    if (!stepObj) return;
     onSave(stepObj);
     onClose();
   };
@@ -185,6 +210,26 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
     (Number(actualAmount) || 0) > 0 || (Number(estimatedAmount) || 0) > 0;
   const hasSavedExtraPreview = Boolean(memo.trim() || mapUrl.trim());
 
+  const modalTitle = isBackupMode
+    ? initialStep
+      ? '編輯雨天／體力備案'
+      : '新增雨天／體力備案'
+    : initialStep
+      ? '編輯必去行程'
+      : '新增必去行程';
+
+  const modalEyebrow = isBackupMode
+    ? '○ 備案口袋 · 免排開始時間，隨時可替換主行程'
+    : '● 每日步履時間軸 · 必去站點';
+
+  const saveButtonLabel = isBackupMode
+    ? initialStep
+      ? '儲存備案'
+      : '收入備案口袋'
+    : initialStep
+      ? '儲存必去行程'
+      : '加入必去行程';
+
   const footerContent = (
     <div className="flex items-center gap-2">
       {initialStep && onDelete && (
@@ -194,7 +239,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
             onDelete(initialStep.id);
             onClose();
           }}
-          className="py-2.5 px-3 bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] text-[#666666] hover:text-[#1A1A1A] text-[13px] inline-flex items-center gap-1 cursor-pointer"
+          className="py-2.5 px-3 rounded-lg bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] text-[#666666] hover:text-[#1A1A1A] text-[13px] inline-flex items-center gap-1 cursor-pointer"
         >
           <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
           刪除
@@ -204,7 +249,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
       <button
         type="button"
         onClick={onClose}
-        className="flex-1 py-2.5 px-4 bg-white border border-[#E2E2DF] text-[#666666] text-[14px] hover:border-[#1A1A1A] hover:text-[#1A1A1A] cursor-pointer"
+        className="flex-1 py-2.5 px-4 rounded-lg bg-white border border-[#E2E2DF] text-[#666666] text-[14px] hover:border-[#1A1A1A] hover:text-[#1A1A1A] cursor-pointer"
       >
         取消
       </button>
@@ -212,9 +257,9 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
       <button
         type="submit"
         id="btn-save-step"
-        className="flex-1 py-2.5 px-4 bg-[#1A1A1A] text-white text-[14px] font-medium hover:bg-[#333333] cursor-pointer"
+        className="flex-1 py-2.5 px-4 rounded-lg bg-[#1A1A1A] text-white text-[14px] font-semibold hover:bg-[#333333] cursor-pointer"
       >
-        儲存站點
+        {saveButtonLabel}
       </button>
     </div>
   );
@@ -222,47 +267,17 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
   return (
     <MobileModalSheet
       titleId="step-form-title"
-      title={initialStep ? '編輯行程站點' : '新增一站'}
+      title={modalTitle}
+      eyebrow={modalEyebrow}
       onClose={onClose}
       onSubmitForm={handleSubmit}
       footer={footerContent}
     >
       <div className="space-y-4">
-        {/* 狀態切換：必去 vs 備案 */}
-        <div>
-          <label className="block text-[12px] font-medium text-[#666666] mb-1.5">
-            行程性質
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setStatus('must')}
-              className={`py-2.5 px-3 text-[13px] font-medium border transition-colors cursor-pointer ${
-                status === 'must'
-                  ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
-                  : 'bg-white text-[#666666] border-[#E2E2DF] hover:border-[#1A1A1A]'
-              }`}
-            >
-              ● 必去主行程
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatus('backup')}
-              className={`py-2.5 px-3 text-[13px] font-medium border transition-colors cursor-pointer ${
-                status === 'backup'
-                  ? 'bg-white text-[#1A1A1A] border-[#1A1A1A]'
-                  : 'bg-[#FAF9F6] text-[#666666] border-dashed border-[#A3A3A3] hover:border-[#1A1A1A]'
-              }`}
-            >
-              ○ 雨天／體力備案
-            </button>
-          </div>
-        </div>
-
         {/* 類型選擇 */}
         <div>
           <label className="block text-[12px] font-medium text-[#666666] mb-1.5">
-            分類
+            {isBackupMode ? '備案類型' : '行程分類'}
           </label>
           <div className="grid grid-cols-4 gap-2">
             {CATEGORIES.map((cat) => (
@@ -270,9 +285,9 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
                 key={cat}
                 type="button"
                 onClick={() => setCategory(cat)}
-                className={`py-2.5 px-2 flex items-center justify-center gap-1 text-[12px] border transition-colors cursor-pointer ${
+                className={`py-2.5 px-2 rounded-lg flex items-center justify-center gap-1 text-[12px] border transition-colors cursor-pointer ${
                   category === cat
-                    ? 'bg-white border-[#1A1A1A] text-[#1A1A1A] font-semibold'
+                    ? 'bg-[#1A1A1A] border-[#1A1A1A] text-white font-semibold'
                     : 'bg-[#FAF9F6] border-[#E2E2DF] text-[#666666] hover:border-[#1A1A1A]'
                 }`}
               >
@@ -283,8 +298,8 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
           </div>
         </div>
 
-        {/* 指令 1：貼上 Google 地圖連結快速帶入（位於地點名稱欄位正上方） */}
-        <div className="p-3 bg-[#FAF9F6] border border-dashed border-[#A3A3A3]">
+        {/* 貼上 Google 地圖連結快速帶入 */}
+        <div className="p-3 rounded-lg bg-[#FAF9F6] border border-dashed border-[#A3A3A3]">
           <div className="flex items-center justify-between gap-2 mb-1.5">
             <label
               htmlFor="input-step-quick-map"
@@ -298,7 +313,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
               <button
                 type="button"
                 onClick={handlePasteFromClipboard}
-                className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-[#1A1A1A] text-[11px] font-medium text-[#1A1A1A] cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#1A1A1A] text-[11px] font-medium text-[#1A1A1A] cursor-pointer"
               >
                 <ClipboardPaste className="w-3 h-3" strokeWidth={1.6} />
                 一鍵貼上
@@ -315,7 +330,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
               value={quickMapsInput}
               onChange={(e) => handleQuickMapsChange(e.target.value)}
               placeholder="貼上 Google Maps 網址免打字..."
-              className="w-full px-3 py-2.5 pr-8 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A] placeholder:text-[#A3A3A3]"
+              className="w-full px-3 py-2.5 pr-8 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A] placeholder:text-[#A3A3A3]"
             />
             {quickMapsInput && (
               <button
@@ -342,7 +357,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
         {/* 地點名稱 */}
         <div>
           <label htmlFor="input-step-title" className="block text-[12px] font-medium text-[#1A1A1A] mb-1">
-            地點名稱 *
+            {isBackupMode ? '備案地點名稱 *' : '必去地點名稱 *'}
           </label>
           <div className="relative flex items-center">
             <input
@@ -355,9 +370,13 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
                 setTitle(e.target.value);
                 if (errorMsg) setErrorMsg('');
               }}
-              placeholder="例如：淺草寺、築地場外市場"
+              placeholder={
+                isBackupMode
+                  ? '例如：東京都現代美術館、合羽橋道具街（室內／輕鬆備案）'
+                  : '例如：淺草寺、築地場外市場'
+              }
               autoFocus={shouldDesktopAutofocus}
-              className="w-full px-3 py-2.5 pr-8 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] font-medium text-[#1A1A1A] placeholder:font-normal placeholder:text-[#A3A3A3]"
+              className="w-full px-3 py-2.5 pr-8 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] font-medium text-[#1A1A1A] placeholder:font-normal placeholder:text-[#A3A3A3]"
             />
             {title && (
               <button
@@ -372,31 +391,68 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
           </div>
         </div>
 
-        {/* 開始時間與停留時長（點選為主，減少鍵盤打字） */}
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="input-step-time" className="block text-[12px] font-medium text-[#666666] mb-1">
-              開始時間
-            </label>
-            <input
-              id="input-step-time"
-              type="time"
-              value={startTime}
-              onChange={(e) => setStartTime(e.target.value)}
-              className="w-full min-h-[44px] px-3 py-2 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] text-[#1A1A1A] num-tabular"
-            />
-          </div>
+        {/* 時間設定：必去行程才需要填寫「開始時間」，雨天備案免填開始時間！ */}
+        {!isBackupMode ? (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="input-step-time" className="block text-[12px] font-medium text-[#666666] mb-1">
+                開始時間
+              </label>
+              <input
+                id="input-step-time"
+                type="time"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] text-[#1A1A1A] num-tabular"
+              />
+            </div>
 
+            <div>
+              <label htmlFor="input-step-duration" className="block text-[12px] font-medium text-[#666666] mb-1">
+                停留時間（分）
+              </label>
+              <div className="flex items-center min-h-[44px] rounded-lg border border-[#E2E2DF] focus-within:border-[#1A1A1A] bg-white">
+                <button
+                  type="button"
+                  aria-label="減少 15 分鐘"
+                  onClick={() => adjustDuration(-15)}
+                  className="px-2.5 py-2.5 text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  id="input-step-duration"
+                  type="number"
+                  inputMode="numeric"
+                  enterKeyHint="done"
+                  min={0}
+                  max={1440}
+                  value={durationMin}
+                  onChange={(e) => setDurationMin(e.target.value)}
+                  className="w-full text-center bg-transparent outline-none text-[16px] sm:text-[14px] font-medium text-[#1A1A1A] num-tabular"
+                />
+                <button
+                  type="button"
+                  aria-label="增加 15 分鐘"
+                  onClick={() => adjustDuration(15)}
+                  className="px-2.5 py-2.5 text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
           <div>
             <label htmlFor="input-step-duration" className="block text-[12px] font-medium text-[#666666] mb-1">
-              停留時間（分）
+              預估停留時間（分，日後替換上時間軸時自動推算時段）
             </label>
-            <div className="flex items-center min-h-[44px] border border-[#E2E2DF] focus-within:border-[#1A1A1A] bg-white">
+            <div className="flex items-center min-h-[44px] rounded-lg border border-[#E2E2DF] focus-within:border-[#1A1A1A] bg-white">
               <button
                 type="button"
                 aria-label="減少 15 分鐘"
                 onClick={() => adjustDuration(-15)}
-                className="px-2.5 py-2.5 text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                className="px-3.5 py-2.5 text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
@@ -415,15 +471,15 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
                 type="button"
                 aria-label="增加 15 分鐘"
                 onClick={() => adjustDuration(15)}
-                className="px-2.5 py-2.5 text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                className="px-3.5 py-2.5 text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* 停留時間一鍵快選（免開鍵盤） */}
+        {/* 停留時間一鍵快選 */}
         <div className="flex flex-wrap items-center gap-1.5 -mt-1.5">
           <span className="text-[11px] text-[#666666]">停留快選：</span>
           {DURATION_PRESETS.map((min) => (
@@ -431,7 +487,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
               key={min}
               type="button"
               onClick={() => setDurationMin(String(min))}
-              className={`px-2.5 py-1 text-[12px] border num-tabular cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md text-[12px] border num-tabular cursor-pointer ${
                 Number(durationMin) === min
                   ? 'border-[#1A1A1A] bg-[#1A1A1A] text-white font-medium'
                   : 'border-[#E2E2DF] bg-[#FAF9F6] text-[#666666] hover:border-[#1A1A1A]'
@@ -443,7 +499,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
         </div>
 
         {/* 選填摺疊 1：備註摘要與手動導航連結 */}
-        <div className="border border-[#E2E2DF] bg-[#FAF9F6]">
+        <div className="rounded-lg border border-[#E2E2DF] bg-[#FAF9F6] overflow-hidden">
           <button
             type="button"
             id="btn-toggle-step-extra"
@@ -452,7 +508,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
           >
             <div className="min-w-0">
               <span className="text-[13px] font-medium text-[#1A1A1A]">
-                備註與導航連結（選填）
+                {isBackupMode ? '備案情境說明與導航連結' : '備註與導航連結（選填）'}
               </span>
               {!showExtraFields && hasSavedExtraPreview && (
                 <span className="ml-2 text-[11px] text-[#666666]">
@@ -471,15 +527,19 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
             <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#E2E2DF] space-y-3 bg-white">
               <div>
                 <label htmlFor="input-step-memo" className="block text-[12px] font-medium text-[#666666] mb-1">
-                  備註摘要
+                  {isBackupMode ? '備案說明（如：下雨改逛室內、走累可坐著休息）' : '備註摘要'}
                 </label>
                 <textarea
                   id="input-step-memo"
                   rows={2}
                   value={memo}
                   onChange={(e) => setMemo(e.target.value)}
-                  placeholder="必點菜色、預約編號或出口提醒..."
-                  className="w-full px-3 py-2.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A] resize-none"
+                  placeholder={
+                    isBackupMode
+                      ? '例如：全室內有冷氣、雨天備用方案...'
+                      : '必點菜色、預約編號或出口提醒...'
+                  }
+                  className="w-full px-3 py-2.5 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A] resize-none"
                 />
               </div>
 
@@ -495,7 +555,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
                   value={mapUrl}
                   onChange={(e) => setMapUrl(e.target.value)}
                   placeholder="https://maps.app.goo.gl/..."
-                  className="w-full px-3 py-2.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A]"
+                  className="w-full px-3 py-2.5 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A]"
                 />
               </div>
             </div>
@@ -503,7 +563,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
         </div>
 
         {/* 選填摺疊 2：此站花費與分帳區塊 */}
-        <div className="border border-[#E2E2DF] bg-[#FAF9F6]">
+        <div className="rounded-lg border border-[#E2E2DF] bg-[#FAF9F6] overflow-hidden">
           <button
             type="button"
             id="btn-toggle-step-expense"
@@ -532,7 +592,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
               {currencyChoices.length > 1 && (
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] text-[#666666]">計價幣別</span>
-                  <div className="flex border border-[#1A1A1A]">
+                  <div className="flex border border-[#1A1A1A] rounded overflow-hidden">
                     {currencyChoices.map((c) => (
                       <button
                         key={c}
@@ -566,7 +626,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
                     value={estimatedAmount}
                     onChange={(e) => setEstimatedAmount(e.target.value)}
                     placeholder="0"
-                    className="w-full px-3 py-2.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] text-[#1A1A1A] num-tabular"
+                    className="w-full px-3 py-2.5 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] text-[#1A1A1A] num-tabular"
                   />
                 </div>
 
@@ -584,13 +644,13 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
                     value={actualAmount}
                     onChange={(e) => setActualAmount(e.target.value)}
                     placeholder="0"
-                    className="w-full px-3 py-2.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] text-[#1A1A1A] num-tabular"
+                    className="w-full px-3 py-2.5 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] text-[#1A1A1A] num-tabular"
                   />
                 </div>
               </div>
 
               {hasSavedExpensePreview && (
-                <div className="p-3 bg-[#FAF9F6] border border-[#E2E2DF] space-y-2.5">
+                <div className="p-3 rounded-lg bg-[#FAF9F6] border border-[#E2E2DF] space-y-2.5">
                   <div>
                     <span className="block text-[11px] text-[#666666] mb-1">
                       代墊付款人
@@ -601,7 +661,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
                           key={m}
                           type="button"
                           onClick={() => setPaidBy(m)}
-                          className={`px-3 py-1.5 text-[12px] border cursor-pointer ${
+                          className={`px-3 py-1.5 rounded text-[12px] border cursor-pointer ${
                             paidBy === m
                               ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
                               : 'bg-white text-[#666666] border-[#E2E2DF] hover:border-[#1A1A1A]'
@@ -636,7 +696,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
                             key={m}
                             type="button"
                             onClick={() => toggleSplitMember(m)}
-                            className={`px-3 py-1.5 text-[12px] border cursor-pointer ${
+                            className={`px-3 py-1.5 rounded text-[12px] border cursor-pointer ${
                               checked
                                 ? 'bg-white text-[#1A1A1A] border-[#1A1A1A] font-medium'
                                 : 'bg-[#FAF9F6] text-[#A3A3A3] border-[#E2E2DF]'
@@ -655,8 +715,24 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
           )}
         </div>
 
+        {/* 僅在「編輯既有項目」時提供一鍵移至備案／轉為必去，新增時完全不混淆 */}
+        {initialStep && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={handleConvertStatus}
+              className="w-full py-2 px-3 rounded-lg border border-dashed border-[#A3A3A3] hover:border-[#1A1A1A] bg-[#FAF9F6] text-[12px] text-[#666666] hover:text-[#1A1A1A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" strokeWidth={1.6} />
+              {isBackupMode
+                ? '將此備案直接改為「必去主行程」'
+                : '暫時不去？將此站移入「雨天／體力備案口袋」'}
+            </button>
+          </div>
+        )}
+
         {errorMsg && (
-          <div className="px-3 py-2 bg-[#1A1A1A] text-white text-[12px]">
+          <div className="px-3 py-2 rounded-lg bg-[#1A1A1A] text-white text-[12px]">
             ! {errorMsg}
           </div>
         )}

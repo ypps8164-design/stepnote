@@ -1,0 +1,136 @@
+{
+  "entities": {
+    "CloudTrip": {
+      "title": "Cloud Synced Trip",
+      "description": "A travel journal notebook synced across a user's devices and up to 4 invited travel companions.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "description": "Unique trip document ID matching the Firestore path {tripId}.",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who created the trip.",
+          "maxLength": 128
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "List of 1 to 4 unique Firebase Auth UIDs authorized to read and co-edit this trip (always includes ownerId)."
+        },
+        "inviteCode": {
+          "type": "string",
+          "description": "Active 10-character alphanumeric invite code, or empty string when companion invite sharing is off.",
+          "maxLength": 16
+        },
+        "lastJoinProof": {
+          "type": "string",
+          "description": "Caller-bound invite proof '<callerUid>:<inviteCode>' used to authorize non-member join updates without exposing private trip reads.",
+          "maxLength": 160
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the travel journal.",
+          "maxLength": 120
+        },
+        "startDate": {
+          "type": "string",
+          "description": "Trip start date in YYYY-MM-DD format.",
+          "maxLength": 20
+        },
+        "daysCount": {
+          "type": "integer",
+          "description": "Total number of trip days (1 to 30)."
+        },
+        "tripJson": {
+          "type": "string",
+          "description": "JSON-serialized Trip payload containing days, steps, buffers, backups, notes, expenses, and packing list.",
+          "maxLength": 350000
+        },
+        "createdAtMs": {
+          "type": "integer",
+          "description": "Creation epoch timestamp in milliseconds."
+        },
+        "updatedAtMs": {
+          "type": "integer",
+          "description": "Last modification epoch timestamp in milliseconds."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the member who performed the latest content save.",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "tripId",
+        "ownerId",
+        "memberUids",
+        "inviteCode",
+        "lastJoinProof",
+        "title",
+        "startDate",
+        "daysCount",
+        "tripJson",
+        "createdAtMs",
+        "updatedAtMs",
+        "updatedByUid"
+      ]
+    },
+    "TripInvite": {
+      "title": "Companion Co-Editing Invite Lookup",
+      "description": "Point-lookup invite token mapping a secret invite code to a target tripId without exposing PII or allowing enumeration.",
+      "type": "object",
+      "properties": {
+        "inviteCode": {
+          "type": "string",
+          "description": "10-character uppercase alphanumeric invite code matching document ID {inviteCode}.",
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9]{8,16}$"
+        },
+        "tripId": {
+          "type": "string",
+          "description": "Target CloudTrip document ID.",
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the trip owner.",
+          "maxLength": 128
+        },
+        "tripTitle": {
+          "type": "string",
+          "description": "Display title shown upon joining.",
+          "maxLength": 120
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this invite code currently accepts new companions."
+        },
+        "createdAtMs": {
+          "type": "integer",
+          "description": "Creation epoch timestamp in milliseconds."
+        }
+      },
+      "required": [
+        "inviteCode",
+        "tripId",
+        "ownerId",
+        "tripTitle",
+        "active",
+        "createdAtMs"
+      ]
+    }
+  },
+  "firestore": {
+    "/trips/{tripId}": {
+      "schema": "CloudTrip",
+      "description": "User and companion shared travel journal notebooks."
+    },
+    "/trip_invites/{inviteCode}": {
+      "schema": "TripInvite",
+      "description": "Non-enumerable point-lookup tokens for joining a shared trip by invite code."
+    }
+  }
+}

@@ -84,6 +84,9 @@ export interface Trip {
   standaloneExpenses: StandaloneExpense[];
   packingList?: PackingItem[];
   settledTransfers?: string[]; // 格式: "付款人->收款人:金額"
+  ownerId?: string; // 雲端同步建立者 UID
+  memberUids?: string[]; // 雲端同步共編成員 UID 清單（1～4 人）
+  inviteCode?: string; // 旅伴共編邀請碼（未開啟時為空字串或 undefined）
   createdAt?: string;
   updatedAt?: string;
 }
