@@ -2,11 +2,34 @@ import {
   ArrowUpRight,
   BookmarkPlus,
   Check,
+  Cloud,
+  CloudLightning,
+  CloudRain,
+  CloudSun,
+  MapPin,
+  Plus,
   RefreshCw,
+  Search,
   Share2,
+  Snowflake,
+  Sun,
+  X,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Trip } from '../types/stepnote';
+import {
+  DEFAULT_PINNED_DESTINATION_IDS,
+  JAPAN_DESTINATIONS,
+  JAPAN_REGION_GROUPS,
+  fetchDestinationWeeklyForecast,
+  getDestinationById,
+  matchDestinationFromText,
+  parseJmaWeeklyForecast,
+  type DailyForecastItem,
+  type JapanDestination,
+  type JapanRegionGroup,
+  type WeatherIconKind,
+} from '../utils/japanWeather';
 
 export interface LiveNewsArticle {
   id: string;
@@ -15,21 +38,6 @@ export interface LiveNewsArticle {
   url: string;
   publishedAt?: string;
   tag?: string;
-}
-
-export interface CityWeatherInfo {
-  id: string;
-  name: string;
-  tempC: number;
-  condition: string;
-}
-
-interface FeedSnapshot {
-  updatedAt: string;
-  jpyToTwd: number | null;
-  weather: CityWeatherInfo[];
-  news: LiveNewsArticle[];
-  isLiveApi: boolean;
 }
 
 interface PolicyDigestItem {
@@ -42,7 +50,14 @@ interface PolicyDigestItem {
   detailUrl: string;
 }
 
-const FEED_CACHE_KEY = 'stepnote_jp_feed_cache_v1';
+const FEED_CACHE_KEY = 'stepnote_jp_feed_cache_v2';
+const WEATHER_LOC_PREF_KEY = 'stepnote_jp_weather_prefs_v1';
+const WEATHER_FORECAST_CACHE_KEY = 'stepnote_jp_weekly_forecasts_v1';
+
+interface WeatherLocationPrefs {
+  activeId: string;
+  pinnedIds: string[];
+}
 
 const CURATED_FALLBACK_NEWS: LiveNewsArticle[] = [
   {
@@ -150,7 +165,7 @@ const OFFICIAL_LINKS = [
   {
     id: 'off_jma',
     title: '日本氣象廳 JMA 天氣與防災速報',
-    desc: '即時查詢東京、關西、北海道一週天氣、降雪與颱風地震資訊',
+    desc: '即時查詢日本全國都道府縣一週天氣、降雪與颱風地震資訊',
     url: 'https://www.jma.go.jp/bosai/',
   },
   {
@@ -161,17 +176,6 @@ const OFFICIAL_LINKS = [
   },
 ];
 
-function jmaWeatherToLabel(jpText: string): string {
-  if (jpText.includes('雪')) return '降雪';
-  if (jpText.includes('雷')) return '雷雨';
-  if (jpText.includes('雨') && jpText.includes('晴')) return '晴偶雨';
-  if (jpText.includes('雨')) return '有雨';
-  if (jpText.includes('晴') && (jpText.includes('くもり') || jpText.includes('曇'))) return '晴多雲';
-  if (jpText.includes('晴')) return '晴朗';
-  if (jpText.includes('くもり') || jpText.includes('曇')) return '多雲';
-  return '多雲';
-}
-
 function formatShortDate(iso?: string): string {
   if (!iso) return '最新';
   const d = new Date(iso);
@@ -181,102 +185,158 @@ function formatShortDate(iso?: string): string {
   return `${m}/${day}`;
 }
 
-function loadCachedFeed(): FeedSnapshot | null {
+function loadLocationPrefs(recentTripTitle?: string): WeatherLocationPrefs {
   try {
-    const raw = localStorage.getItem(FEED_CACHE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as FeedSnapshot;
+    const raw = localStorage.getItem(WEATHER_LOC_PREF_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<WeatherLocationPrefs>;
+      const validPinned = Array.isArray(parsed.pinnedIds)
+        ? parsed.pinnedIds.filter((id) => JAPAN_DESTINATIONS.some((d) => d.id === id))
+        : [];
+      if (validPinned.length > 0) {
+        const activeId =
+          parsed.activeId && validPinned.includes(parsed.activeId)
+            ? parsed.activeId
+            : validPinned[0];
+        return { activeId, pinnedIds: validPinned };
+      }
+    }
   } catch {
-    return null;
+    // ignore
+  }
+
+  // 若使用者尚未自訂過，嘗試自動從最近一本手帳標題辨識日本目的地（例如「京都」、「沖繩」、「福岡」）
+  const matched = matchDestinationFromText(recentTripTitle);
+  if (matched) {
+    const pinned = [
+      matched.id,
+      ...DEFAULT_PINNED_DESTINATION_IDS.filter((id) => id !== matched.id),
+    ].slice(0, 5);
+    return { activeId: matched.id, pinnedIds: pinned };
+  }
+
+  return {
+    activeId: DEFAULT_PINNED_DESTINATION_IDS[0],
+    pinnedIds: [...DEFAULT_PINNED_DESTINATION_IDS],
+  };
+}
+
+function saveLocationPrefs(prefs: WeatherLocationPrefs): void {
+  try {
+    localStorage.setItem(WEATHER_LOC_PREF_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore
   }
 }
 
-async function fetchJapanFeedSnapshot(): Promise<{
-  jpyToTwd: number | null;
-  weather: CityWeatherInfo[];
-  news: LiveNewsArticle[] | null;
-  isLiveApi: boolean;
-}> {
-  // 1. 優先向同網域 Vercel Serverless API 取得即時日本旅遊新聞 ＋ 匯率 ＋ 日本氣象廳四大城市天氣
+function loadCachedFeedMeta(): { jpyToTwd: number | null; news: LiveNewsArticle[]; isLive: boolean } {
   try {
-    const apiRes = await fetch('/api/japan-travel-feed', {
-      headers: { Accept: 'application/json' },
-    });
-    const contentType = apiRes.headers.get('content-type') || '';
-
-    if (apiRes.ok && contentType.includes('application/json')) {
-      const data = (await apiRes.json()) as {
+    const raw = localStorage.getItem(FEED_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
         jpyToTwd?: number | null;
-        weather?: CityWeatherInfo[];
         news?: LiveNewsArticle[];
+        isLive?: boolean;
       };
-      const hasLiveNews = Array.isArray(data.news) && data.news.length > 0;
       return {
-        jpyToTwd: typeof data.jpyToTwd === 'number' ? data.jpyToTwd : null,
-        weather: Array.isArray(data.weather) ? data.weather : [],
-        news: hasLiveNews ? data.news! : null,
-        isLiveApi: Boolean(hasLiveNews || data.jpyToTwd || (data.weather && data.weather.length > 0)),
+        jpyToTwd: typeof parsed.jpyToTwd === 'number' ? parsed.jpyToTwd : null,
+        news: Array.isArray(parsed.news) && parsed.news.length > 0 ? parsed.news : CURATED_FALLBACK_NEWS,
+        isLive: Boolean(parsed.isLive),
       };
     }
   } catch {
-    // fall through to public CORS endpoints
+    // ignore
+  }
+  return { jpyToTwd: null, news: CURATED_FALLBACK_NEWS, isLive: false };
+}
+
+function loadCachedForecastMap(): Record<string, DailyForecastItem[]> {
+  try {
+    const raw = localStorage.getItem(WEATHER_FORECAST_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, DailyForecastItem[]>;
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+async function fetchFullFeedAndCityWeather(jmaCode: string): Promise<{
+  jpyToTwd: number | null;
+  news: LiveNewsArticle[] | null;
+  weeklyForecast: DailyForecastItem[];
+  isLive: boolean;
+}> {
+  try {
+    const apiRes = await fetch(`/api/japan-travel-feed?jmaCode=${jmaCode}`, {
+      headers: { Accept: 'application/json' },
+    });
+    const ct = apiRes.headers.get('content-type') || '';
+    if (apiRes.ok && ct.includes('application/json')) {
+      const data = (await apiRes.json()) as {
+        jpyToTwd?: number | null;
+        jmaRaw?: unknown;
+        news?: LiveNewsArticle[];
+      };
+      const weeklyForecast = data.jmaRaw ? parseJmaWeeklyForecast(data.jmaRaw) : [];
+      const hasLiveNews = Array.isArray(data.news) && data.news.length > 0;
+      return {
+        jpyToTwd: typeof data.jpyToTwd === 'number' ? data.jpyToTwd : null,
+        news: hasLiveNews ? data.news! : null,
+        weeklyForecast,
+        isLive: Boolean(hasLiveNews || weeklyForecast.length > 0 || data.jpyToTwd),
+      };
+    }
+  } catch {
+    // fall through
   }
 
-  // 2. 本地開發環境備援：直接抓取公開無 CORS 限制的日圓匯率與日本氣象廳 (JMA) 天氣預報
-  const jmaCities = [
-    { id: 'tokyo', name: '東京', jmaCode: '130000' },
-    { id: 'kyoto', name: '京都', jmaCode: '260000' },
-    { id: 'osaka', name: '大阪', jmaCode: '270000' },
-    { id: 'sapporo', name: '札幌', jmaCode: '016000' },
-  ];
-
-  const [rateRes, ...weatherSettled] = await Promise.allSettled([
+  const [rateSettled, forecastSettled] = await Promise.allSettled([
     fetch('https://open.er-api.com/v6/latest/JPY').then((r) => (r.ok ? r.json() : null)),
-    ...jmaCities.map((city) =>
-      fetch(`https://www.jma.go.jp/bosai/forecast/data/forecast/${city.jmaCode}.json`).then(
-        async (r) => {
-          if (!r.ok) return null;
-          const d = await r.json();
-          const jpWeather = String(d?.[0]?.timeSeries?.[0]?.areas?.[0]?.weathers?.[0] || '');
-          const shortTemps = ((d?.[0]?.timeSeries?.[2]?.areas?.[0]?.temps as string[]) || [])
-            .map((v) => Number.parseInt(v, 10))
-            .filter((n) => !Number.isNaN(n));
-          const weekMax = ((d?.[1]?.timeSeries?.[1]?.areas?.[0]?.tempsMax as string[]) || [])
-            .map((v) => Number.parseInt(v, 10))
-            .filter((n) => !Number.isNaN(n));
-          const tempC = shortTemps[shortTemps.length - 1] ?? weekMax[0] ?? null;
-          if (tempC === null) return null;
-          return {
-            id: city.id,
-            name: city.name,
-            tempC,
-            condition: jmaWeatherToLabel(jpWeather),
-          } satisfies CityWeatherInfo;
-        }
-      )
-    ),
+    fetchDestinationWeeklyForecast(jmaCode),
   ]);
 
   let jpyToTwd: number | null = null;
   if (
-    rateRes.status === 'fulfilled' &&
-    rateRes.value?.rates &&
-    typeof rateRes.value.rates.TWD === 'number'
+    rateSettled.status === 'fulfilled' &&
+    rateSettled.value?.rates &&
+    typeof rateSettled.value.rates.TWD === 'number'
   ) {
-    jpyToTwd = Number(rateRes.value.rates.TWD.toFixed(4));
+    jpyToTwd = Number(rateSettled.value.rates.TWD.toFixed(4));
   }
 
-  const weather = weatherSettled
-    .map((s) => (s.status === 'fulfilled' ? s.value : null))
-    .filter((x): x is CityWeatherInfo => x !== null);
+  const weeklyForecast =
+    forecastSettled.status === 'fulfilled' ? forecastSettled.value : [];
 
   return {
     jpyToTwd,
-    weather,
     news: null,
-    isLiveApi: Boolean(jpyToTwd || weather.length > 0),
+    weeklyForecast,
+    isLive: Boolean(jpyToTwd || weeklyForecast.length > 0),
   };
 }
+
+const MonochromeWeatherIcon: React.FC<{ kind: WeatherIconKind; className?: string }> = ({
+  kind,
+  className = 'w-4 h-4',
+}) => {
+  switch (kind) {
+    case 'sun':
+      return <Sun className={className} strokeWidth={1.8} />;
+    case 'cloud-sun':
+      return <CloudSun className={className} strokeWidth={1.8} />;
+    case 'rain':
+      return <CloudRain className={className} strokeWidth={1.8} />;
+    case 'snow':
+      return <Snowflake className={className} strokeWidth={1.8} />;
+    case 'storm':
+      return <CloudLightning className={className} strokeWidth={1.8} />;
+    default:
+      return <Cloud className={className} strokeWidth={1.8} />;
+  }
+};
 
 interface JapanTravelFeedCardProps {
   recentTrip: Trip | null;
@@ -284,77 +344,185 @@ interface JapanTravelFeedCardProps {
   onApplyLiveRateToTrip?: (rate: number) => void;
 }
 
-type FeedTab = 'news' | 'policy' | 'official';
+type FeedTab = 'weather' | 'news' | 'policy' | 'official';
 
 export const JapanTravelFeedCard: React.FC<JapanTravelFeedCardProps> = ({
   recentTrip,
   onAddReminderToTrip,
   onApplyLiveRateToTrip,
 }) => {
-  const [activeTab, setActiveTab] = useState<FeedTab>('news');
-  const [feed, setFeed] = useState<FeedSnapshot>(() => {
-    return (
-      loadCachedFeed() || {
-        updatedAt: '',
-        jpyToTwd: null,
-        weather: [],
-        news: CURATED_FALLBACK_NEWS,
-        isLiveApi: false,
-      }
-    );
-  });
+  const [activeTab, setActiveTab] = useState<FeedTab>('weather');
+  const [locPrefs, setLocPrefs] = useState<WeatherLocationPrefs>(() =>
+    loadLocationPrefs(recentTrip?.title)
+  );
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [regionFilter, setRegionFilter] = useState<'全部' | JapanRegionGroup>('全部');
+
+  const [meta, setMeta] = useState(() => loadCachedFeedMeta());
+  const [forecastCache, setForecastCache] = useState<Record<string, DailyForecastItem[]>>(() =>
+    loadCachedForecastMap()
+  );
   const [loading, setLoading] = useState<boolean>(true);
+  const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
+
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [addedReminderIds, setAddedReminderIds] = useState<Record<string, boolean>>({});
   const [appliedRateDone, setAppliedRateDone] = useState(false);
 
-  const applyFetchedResult = useCallback(
-    (res: {
-      jpyToTwd: number | null;
-      weather: CityWeatherInfo[];
-      news: LiveNewsArticle[] | null;
-      isLiveApi: boolean;
-    }) => {
-      setFeed((prev) => {
-        const next: FeedSnapshot = {
-          updatedAt: new Date().toISOString(),
-          jpyToTwd: res.jpyToTwd ?? prev.jpyToTwd,
-          weather: res.weather.length > 0 ? res.weather : prev.weather,
-          news: res.news && res.news.length > 0 ? res.news : prev.news.length > 0 ? prev.news : CURATED_FALLBACK_NEWS,
-          isLiveApi: res.isLiveApi || prev.isLiveApi,
-        };
-        try {
-          localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-        return next;
-      });
-    },
-    []
+  const activePlace: JapanDestination = useMemo(
+    () => getDestinationById(locPrefs.activeId),
+    [locPrefs.activeId]
   );
 
+  const pinnedPlaces: JapanDestination[] = useMemo(
+    () => locPrefs.pinnedIds.map((id) => getDestinationById(id)),
+    [locPrefs.pinnedIds]
+  );
+
+  const activeWeeklyForecast: DailyForecastItem[] = forecastCache[activePlace.jmaCode] || [];
+
+  const filteredDestinations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return JAPAN_DESTINATIONS.filter((dest) => {
+      if (regionFilter !== '全部' && dest.region !== regionFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        dest.name.toLowerCase().includes(q) ||
+        dest.subLabel.toLowerCase().includes(q) ||
+        dest.region.toLowerCase().includes(q) ||
+        dest.keywords.some((kw) => kw.toLowerCase().includes(q))
+      );
+    });
+  }, [searchQuery, regionFilter]);
+
+  const saveForecastForCode = useCallback((jmaCode: string, days: DailyForecastItem[]) => {
+    if (days.length === 0) return;
+    setForecastCache((prev) => {
+      const next = { ...prev, [jmaCode]: days };
+      try {
+        localStorage.setItem(WEATHER_FORECAST_CACHE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  // 初次載入：一次抓取匯率、最新旅訊與當前自訂地點的一週 7 日天氣
   useEffect(() => {
     let mounted = true;
-    fetchJapanFeedSnapshot()
+    const initialCode = getDestinationById(locPrefs.activeId).jmaCode;
+
+    fetchFullFeedAndCityWeather(initialCode)
       .then((res) => {
-        if (mounted) applyFetchedResult(res);
+        if (!mounted) return;
+        if (res.weeklyForecast.length > 0) {
+          saveForecastForCode(initialCode, res.weeklyForecast);
+        }
+        setMeta((prev) => {
+          const next = {
+            jpyToTwd: res.jpyToTwd ?? prev.jpyToTwd,
+            news: res.news && res.news.length > 0 ? res.news : prev.news,
+            isLive: res.isLive || prev.isLive,
+          };
+          try {
+            localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
       })
       .catch(() => {})
       .finally(() => {
         if (mounted) setLoading(false);
       });
+
     return () => {
       mounted = false;
     };
-  }, [applyFetchedResult]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const loadCityWeeklyWeather = useCallback(
+    (dest: JapanDestination, forceRefresh = false) => {
+      if (!forceRefresh && forecastCache[dest.jmaCode]?.length >= 5) {
+        return;
+      }
+      setWeatherLoading(true);
+      fetchDestinationWeeklyForecast(dest.jmaCode)
+        .then((days) => {
+          if (days.length > 0) {
+            saveForecastForCode(dest.jmaCode, days);
+          }
+        })
+        .catch(() => {})
+        .finally(() => setWeatherLoading(false));
+    },
+    [forecastCache, saveForecastForCode]
+  );
+
+  const handleSelectOrAddDestination = (dest: JapanDestination) => {
+    const nextPinned = locPrefs.pinnedIds.includes(dest.id)
+      ? locPrefs.pinnedIds
+      : [dest.id, ...locPrefs.pinnedIds].slice(0, 6);
+    const nextPrefs: WeatherLocationPrefs = {
+      activeId: dest.id,
+      pinnedIds: nextPinned,
+    };
+    setLocPrefs(nextPrefs);
+    saveLocationPrefs(nextPrefs);
+    setPickerOpen(false);
+    setSearchQuery('');
+    loadCityWeeklyWeather(dest);
+  };
+
+  const handleRemovePinnedDestination = (removeId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (locPrefs.pinnedIds.length <= 1) return;
+    const remaining = locPrefs.pinnedIds.filter((id) => id !== removeId);
+    const nextActive = locPrefs.activeId === removeId ? remaining[0] : locPrefs.activeId;
+    const nextPrefs: WeatherLocationPrefs = {
+      activeId: nextActive,
+      pinnedIds: remaining,
+    };
+    setLocPrefs(nextPrefs);
+    saveLocationPrefs(nextPrefs);
+    if (nextActive !== locPrefs.activeId) {
+      loadCityWeeklyWeather(getDestinationById(nextActive));
+    }
+  };
 
   const handleManualRefresh = () => {
     setLoading(true);
-    fetchJapanFeedSnapshot()
-      .then((res) => applyFetchedResult(res))
+    setWeatherLoading(true);
+    fetchFullFeedAndCityWeather(activePlace.jmaCode)
+      .then((res) => {
+        if (res.weeklyForecast.length > 0) {
+          saveForecastForCode(activePlace.jmaCode, res.weeklyForecast);
+        }
+        setMeta((prev) => {
+          const next = {
+            jpyToTwd: res.jpyToTwd ?? prev.jpyToTwd,
+            news: res.news && res.news.length > 0 ? res.news : prev.news,
+            isLive: res.isLive || prev.isLive,
+          };
+          try {
+            localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+      })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => {
+        setLoading(false);
+        setWeatherLoading(false);
+      });
   };
 
   const handleShareItem = async (id: string, title: string, text: string, url?: string) => {
@@ -363,7 +531,7 @@ export const JapanTravelFeedCard: React.FC<JapanTravelFeedCardProps> = ({
         await navigator.share({ title, text, url });
         return;
       } catch {
-        // 使用者取消原生分享或環境不支援時退回剪貼簿複製
+        // fallback to clipboard
       }
     }
 
@@ -379,15 +547,35 @@ export const JapanTravelFeedCard: React.FC<JapanTravelFeedCardProps> = ({
     }
   };
 
-  const canApplyJpyRate =
-    Boolean(feed.jpyToTwd && recentTrip && recentTrip.currency === 'JPY' && recentTrip.baseCurrency === 'TWD');
+  const handleShareWeeklyWeather = () => {
+    if (activeWeeklyForecast.length === 0) return;
+    const lines = activeWeeklyForecast.map((d) => {
+      const tempText =
+        d.tempMin !== null && d.tempMax !== null
+          ? `${d.tempMin}°～${d.tempMax}°C`
+          : d.tempMax !== null
+            ? `最高 ${d.tempMax}°C`
+            : '--';
+      const popText = d.pop !== null ? `降雨 ${d.pop}%` : '';
+      return `${d.shortDate} ${d.weekdayLabel.replace(' 今日', '')}：${d.condition}（${tempText}${popText ? `・${popText}` : ''}）`;
+    });
+    const text = `【${activePlace.name} 一週天氣預報】\n${lines.join('\n')}\n（資料來源：日本氣象廳 JMA）`;
+    void handleShareItem(`weather_${activePlace.id}`, `${activePlace.name} 一週天氣`, text);
+  };
+
+  const canApplyJpyRate = Boolean(
+    meta.jpyToTwd &&
+      recentTrip &&
+      recentTrip.currency === 'JPY' &&
+      recentTrip.baseCurrency === 'TWD'
+  );
 
   return (
     <div
       id="japan-travel-info-hub"
-      className="rounded-2xl bg-white border border-[#D6D5D0] p-4 sm:p-5 space-y-4"
+      className="rounded-2xl bg-white border border-[#D6D5D0] p-4 sm:p-5 space-y-3.5"
     >
-      {/* 頂部標題列：和紙小印記 ＋ 日本最新旅訊情報站 ＋ 重新整理 */}
+      {/* 頂部標題列：和紙印記 ＋ 日本最新旅遊情報 ＋ 更新鈕 */}
       <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#E2E2DF]">
         <div className="flex items-center gap-3 min-w-0">
           <img
@@ -399,7 +587,7 @@ export const JapanTravelFeedCard: React.FC<JapanTravelFeedCardProps> = ({
             <div className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#1A1A1A] shrink-0" />
               <span className="text-[11px] font-medium tracking-wider text-[#666666] num-tabular truncate">
-                {feed.isLiveApi ? 'JAPAN LIVE · 即時連線' : 'JAPAN BRIEF · 最新情報'}
+                {meta.isLive ? 'JAPAN LIVE · 即時連線' : 'JAPAN BRIEF · 最新情報'}
               </span>
             </div>
             <h2 className="font-serif-jp text-[17px] sm:text-[18px] font-bold text-[#1A1A1A]">
@@ -412,56 +600,57 @@ export const JapanTravelFeedCard: React.FC<JapanTravelFeedCardProps> = ({
           type="button"
           id="btn-refresh-japan-feed"
           onClick={handleManualRefresh}
-          disabled={loading}
-          title="重新整理最新日本旅訊與匯率"
+          disabled={loading || weatherLoading}
+          title="重新整理最新日本天氣、匯率與旅訊"
           className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2E2DF] hover:border-[#1A1A1A] text-[12px] text-[#1A1A1A] cursor-pointer disabled:opacity-60"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.7} />
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${loading || weatherLoading ? 'animate-spin' : ''}`}
+            strokeWidth={1.7}
+          />
           <span className="hidden min-[380px]:inline">更新</span>
         </button>
       </div>
 
-      {/* 即時日圓匯率 ＋ 日本四大城市氣溫速覽列 */}
-      <div className="rounded-xl bg-[#FAF9F6] border border-[#E2E2DF] p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="text-[12.5px] text-[#666666] num-tabular">
-            日圓參考匯率：
-            <strong className="text-[#1A1A1A] font-bold ml-1">
-              1 JPY ≈ {feed.jpyToTwd ? feed.jpyToTwd.toFixed(4) : '0.2100'} TWD
-            </strong>
-          </div>
-
-          {canApplyJpyRate && feed.jpyToTwd && onApplyLiveRateToTrip && (
-            <button
-              type="button"
-              id="btn-apply-live-rate"
-              onClick={() => {
-                onApplyLiveRateToTrip(Number(feed.jpyToTwd!.toFixed(4)));
-                setAppliedRateDone(true);
-                window.setTimeout(() => setAppliedRateDone(false), 2500);
-              }}
-              className="px-2.5 py-0.5 rounded-md bg-white border border-[#1A1A1A] text-[11px] font-semibold text-[#1A1A1A] hover:bg-[#1A1A1A] hover:text-white transition-colors cursor-pointer"
-            >
-              {appliedRateDone ? '✓ 已套用至手帳' : '套用匯率至手帳'}
-            </button>
-          )}
+      {/* 即時日圓匯率條 */}
+      <div className="rounded-xl bg-[#FAF9F6] border border-[#E2E2DF] px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+        <div className="text-[12.5px] text-[#666666] num-tabular">
+          日圓即時匯率：
+          <strong className="text-[#1A1A1A] font-bold ml-1">
+            1 JPY ≈ {meta.jpyToTwd ? meta.jpyToTwd.toFixed(4) : '0.2100'} TWD
+          </strong>
         </div>
 
-        {feed.weather.length > 0 && (
-          <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-[#E2E2DF] text-center num-tabular">
-            {feed.weather.map((w) => (
-              <div key={w.id} className="py-1 px-1 rounded-md bg-white border border-[#E2E2DF]">
-                <div className="text-[11px] font-semibold text-[#1A1A1A]">{w.name}</div>
-                <div className="text-[12px] font-bold text-[#1A1A1A] mt-0.5">{w.tempC}°C</div>
-                <div className="text-[10px] text-[#666666] truncate">{w.condition}</div>
-              </div>
-            ))}
-          </div>
+        {canApplyJpyRate && meta.jpyToTwd && onApplyLiveRateToTrip && (
+          <button
+            type="button"
+            id="btn-apply-live-rate"
+            onClick={() => {
+              onApplyLiveRateToTrip(Number(meta.jpyToTwd!.toFixed(4)));
+              setAppliedRateDone(true);
+              window.setTimeout(() => setAppliedRateDone(false), 2500);
+            }}
+            className="px-2.5 py-0.5 rounded-md bg-white border border-[#1A1A1A] text-[11px] font-semibold text-[#1A1A1A] hover:bg-[#1A1A1A] hover:text-white transition-colors cursor-pointer"
+          >
+            {appliedRateDone ? '✓ 已套用至手帳' : '套用匯率至手帳'}
+          </button>
         )}
       </div>
 
-      {/* 三分頁切換：[ 最新旅訊 | 2026–27 新制 | 官方實用入口 ] */}
-      <div className="grid grid-cols-3 rounded-lg overflow-hidden border border-[#1A1A1A] bg-white text-[12.5px]">
+      {/* 四分頁切換（預設展開「一週天氣」，並保留最新旅訊、赴日新制、官方入口） */}
+      <div className="grid grid-cols-4 rounded-lg overflow-hidden border border-[#1A1A1A] bg-white text-[12px]">
+        <button
+          type="button"
+          id="tab-jp-weather"
+          onClick={() => setActiveTab('weather')}
+          className={`py-2 text-center border-r border-[#1A1A1A] transition-colors cursor-pointer ${
+            activeTab === 'weather'
+              ? 'bg-[#1A1A1A] text-white font-semibold'
+              : 'bg-white text-[#1A1A1A] hover:bg-[#FAF9F6]'
+          }`}
+        >
+          一週天氣
+        </button>
         <button
           type="button"
           id="tab-jp-news"
@@ -484,7 +673,7 @@ export const JapanTravelFeedCard: React.FC<JapanTravelFeedCardProps> = ({
               : 'bg-white text-[#1A1A1A] hover:bg-[#FAF9F6]'
           }`}
         >
-          赴日新制必讀
+          赴日新制
         </button>
         <button
           type="button"
@@ -500,10 +689,273 @@ export const JapanTravelFeedCard: React.FC<JapanTravelFeedCardProps> = ({
         </button>
       </div>
 
-      {/* 分頁 1：最新日本旅遊新聞動態（可點擊閱讀全文、可一鍵分享給旅伴） */}
+      {/* 分頁 0：自訂日本目的地 ＋ 一次完整呈現一週 7 日天氣預報 */}
+      {activeTab === 'weather' && (
+        <div className="space-y-3">
+          {/* 目前自訂的常用目的地標籤列 ＋「＋ 自訂地點」按鈕 */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <MapPin className="w-3.5 h-3.5 text-[#1A1A1A] shrink-0" strokeWidth={1.8} />
+                <span className="text-[13.5px] font-bold text-[#1A1A1A] truncate">
+                  {activePlace.name}
+                </span>
+                <span className="text-[11.5px] text-[#666666] truncate">
+                  · {activePlace.subLabel}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                id="btn-open-location-picker"
+                onClick={() => setPickerOpen((o) => !o)}
+                className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] font-semibold border transition-colors cursor-pointer ${
+                  pickerOpen
+                    ? 'bg-[#1A1A1A] border-[#1A1A1A] text-white'
+                    : 'bg-white border-[#1A1A1A] text-[#1A1A1A] hover:bg-[#FAF9F6]'
+                }`}
+              >
+                {pickerOpen ? (
+                  <>
+                    <X className="w-3 h-3" />
+                    完成選擇
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-3 h-3" strokeWidth={2} />
+                    自訂要去地點
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* 已釘選目的地快速切換列 */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {pinnedPlaces.map((place) => {
+                const isActive = place.id === activePlace.id;
+                return (
+                  <div
+                    key={place.id}
+                    className={`inline-flex items-center rounded-md border text-[12px] transition-colors ${
+                      isActive
+                        ? 'bg-[#1A1A1A] border-[#1A1A1A] text-white font-semibold'
+                        : 'bg-[#FAF9F6] border-[#E2E2DF] text-[#1A1A1A] hover:border-[#1A1A1A]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      id={`chip-weather-place-${place.id}`}
+                      onClick={() => handleSelectOrAddDestination(place)}
+                      className="px-2.5 py-1 cursor-pointer"
+                    >
+                      {place.name}
+                    </button>
+                    {pinnedPlaces.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`移除常用地點 ${place.name}`}
+                        onClick={(e) => handleRemovePinnedDestination(place.id, e)}
+                        className={`pr-1.5 pl-0.5 py-1 cursor-pointer opacity-70 hover:opacity-100 ${
+                          isActive ? 'text-white' : 'text-[#666666]'
+                        }`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 展開式：日本全國 52 地區與熱門景點搜尋選擇器 */}
+          {pickerOpen && (
+            <div
+              id="japan-location-picker-panel"
+              className="p-3 rounded-xl bg-[#FAF9F6] border border-[#1A1A1A] space-y-2.5 animate-fade-in"
+            >
+              <div className="relative flex items-center">
+                <Search className="w-3.5 h-3.5 text-[#666666] absolute left-3 pointer-events-none" />
+                <input
+                  id="input-search-jp-place"
+                  type="text"
+                  enterKeyHint="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="搜尋城市或景點（如：河口湖、富士山、由布院、沖繩、箱根）"
+                  className="w-full pl-8 pr-8 py-2 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="清除搜尋"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 p-1 text-[#A3A3A3] hover:text-[#1A1A1A] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* 區域篩選標籤 */}
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                {JAPAN_REGION_GROUPS.map((reg) => (
+                  <button
+                    key={reg}
+                    type="button"
+                    onClick={() => setRegionFilter(reg)}
+                    className={`shrink-0 px-2.5 py-1 rounded text-[11px] border cursor-pointer ${
+                      regionFilter === reg
+                        ? 'bg-[#1A1A1A] border-[#1A1A1A] text-white font-medium'
+                        : 'bg-white border-[#E2E2DF] text-[#666666] hover:border-[#1A1A1A]'
+                    }`}
+                  >
+                    {reg}
+                  </button>
+                ))}
+              </div>
+
+              {/* 地點清單 */}
+              <div className="max-h-[210px] overflow-y-auto grid grid-cols-2 gap-1.5 pr-0.5">
+                {filteredDestinations.length === 0 ? (
+                  <div className="col-span-2 py-4 text-center text-[12px] text-[#666666]">
+                    找不到相符的日本地點，請試試縣市或鄰近大城市名稱。
+                  </div>
+                ) : (
+                  filteredDestinations.map((dest) => {
+                    const selected = dest.id === activePlace.id;
+                    return (
+                      <button
+                        key={dest.id}
+                        type="button"
+                        id={`pick-dest-${dest.id}`}
+                        onClick={() => handleSelectOrAddDestination(dest)}
+                        className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[#1A1A1A] border-[#1A1A1A] text-white'
+                            : 'bg-white border-[#E2E2DF] hover:border-[#1A1A1A] text-[#1A1A1A]'
+                        }`}
+                      >
+                        <div className="text-[12.5px] font-semibold truncate">
+                          {dest.name}
+                        </div>
+                        <div
+                          className={`text-[10.5px] truncate ${
+                            selected ? 'text-white/75' : 'text-[#666666]'
+                          }`}
+                        >
+                          {dest.subLabel}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 一週 7 日天氣預報完整列表（一次完整顯示 7 天，無須左右捲動隱藏） */}
+          <div
+            id="weekly-weather-list"
+            className="rounded-xl border border-[#E2E2DF] bg-[#FAF9F6] overflow-hidden"
+          >
+            <div className="px-3 py-1.5 bg-white border-b border-[#E2E2DF] grid grid-cols-12 text-[11px] font-medium text-[#666666]">
+              <span className="col-span-4">日期（一週預報）</span>
+              <span className="col-span-4">天氣狀況</span>
+              <span className="col-span-2 text-right">降雨率</span>
+              <span className="col-span-2 text-right">氣溫</span>
+            </div>
+
+            {weatherLoading && activeWeeklyForecast.length === 0 ? (
+              <div className="py-10 text-center text-[12.5px] text-[#666666]">
+                正在載入 {activePlace.name} 一週天氣預報...
+              </div>
+            ) : activeWeeklyForecast.length === 0 ? (
+              <div className="py-8 px-4 text-center text-[12.5px] text-[#666666]">
+                目前處於離線狀態，連線後即可即時載入 {activePlace.name} 的日本氣象廳一週預報。
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#E2E2DF]">
+                {activeWeeklyForecast.map((day, idx) => (
+                  <li
+                    key={day.date}
+                    className={`px-3 py-2 grid grid-cols-12 items-center gap-1 text-[12.5px] num-tabular ${
+                      idx === 0 ? 'bg-white font-medium' : 'bg-[#FAF9F6]'
+                    }`}
+                  >
+                    {/* 日期與星期 */}
+                    <div className="col-span-4 flex items-center gap-1 min-w-0">
+                      <span className="font-semibold text-[#1A1A1A]">{day.shortDate}</span>
+                      <span
+                        className={`text-[11.5px] truncate ${
+                          idx === 0 ? 'text-[#1A1A1A] font-semibold' : 'text-[#666666]'
+                        }`}
+                      >
+                        {day.weekdayLabel}
+                      </span>
+                    </div>
+
+                    {/* 黑白極簡天氣圖示 ＋ 天氣狀況 */}
+                    <div className="col-span-4 flex items-center gap-1.5 min-w-0 text-[#1A1A1A]">
+                      <MonochromeWeatherIcon kind={day.icon} className="w-4 h-4 shrink-0" />
+                      <span className="text-[12px] truncate">{day.condition}</span>
+                    </div>
+
+                    {/* 降雨機率 */}
+                    <div className="col-span-2 text-right text-[11.5px] text-[#666666]">
+                      {day.pop !== null ? `${day.pop}%` : '--'}
+                    </div>
+
+                    {/* 最低 / 最高氣溫 */}
+                    <div className="col-span-2 text-right whitespace-nowrap">
+                      {day.tempMin !== null && day.tempMax !== null ? (
+                        <>
+                          <span className="text-[#666666] text-[11.5px]">{day.tempMin}°</span>
+                          <span className="text-[#A3A3A3] mx-0.5">/</span>
+                          <span className="font-bold text-[#1A1A1A]">{day.tempMax}°</span>
+                        </>
+                      ) : day.tempMax !== null ? (
+                        <span className="font-bold text-[#1A1A1A]">{day.tempMax}°C</span>
+                      ) : (
+                        <span className="text-[#A3A3A3]">--</span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[#666666]">
+            <span>來源：日本氣象廳 (JMA) 官方週間預報</span>
+            {activeWeeklyForecast.length > 0 && (
+              <button
+                type="button"
+                id="btn-share-weekly-weather"
+                onClick={handleShareWeeklyWeather}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FAF9F6] border border-[#E2E2DF] hover:border-[#1A1A1A] text-[11.5px] font-medium text-[#1A1A1A] cursor-pointer"
+              >
+                {copiedId === `weather_${activePlace.id}` ? (
+                  <>
+                    <Check className="w-3 h-3" />
+                    已複製一週天氣
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-3 h-3" strokeWidth={1.7} />
+                    分享此地一週天氣
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 分頁 1：最新日本旅遊新聞動態 */}
       {activeTab === 'news' && (
         <div className="space-y-2.5 max-h-[370px] overflow-y-auto pr-0.5">
-          {feed.news.map((item) => {
+          {meta.news.map((item) => {
             const isCopied = copiedId === item.id;
             return (
               <article
@@ -570,7 +1022,7 @@ export const JapanTravelFeedCard: React.FC<JapanTravelFeedCardProps> = ({
         </div>
       )}
 
-      {/* 分頁 2：2026–27 赴日必讀新制（可一鍵加入手帳提醒、可一鍵分享摘要給旅伴） */}
+      {/* 分頁 2：2026–27 赴日必讀新制 */}
       {activeTab === 'policy' && (
         <div className="space-y-2.5 max-h-[370px] overflow-y-auto pr-0.5">
           {POLICY_DIGEST_LIST.map((item) => {

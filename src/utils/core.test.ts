@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Step, Trip } from '../types/stepnote';
+import { matchDestinationFromText, parseJmaWeeklyForecast } from './japanWeather';
 import { calculateTripSettlement } from './settlement';
 import {
   getBufferConflict,
@@ -173,3 +174,99 @@ describe('StepNote Google Maps 連結解析與多點路線', () => {
     }
   });
 });
+
+describe('日本自訂目的地搜尋與 JMA 一週 7 日天氣預報解析', () => {
+  it('能以熱門景點關鍵字（富士山、由布院、迪士尼、合掌村）自動對應正確預報區', () => {
+    expect(matchDestinationFromText('2026 河口湖看富士山')?.jmaCode).toBe('190000');
+    expect(matchDestinationFromText('九州由布院溫泉散步')?.jmaCode).toBe('440000');
+    expect(matchDestinationFromText('舞濱迪士尼海洋')?.jmaCode).toBe('120000');
+    expect(matchDestinationFromText('白川鄉合掌村點燈')?.jmaCode).toBe('210000');
+  });
+
+  it('能將 JMA 短期 (d[0]) 與週間 (d[1]) 合併為完整連續 7 日預報', () => {
+    const sampleJma = [
+      {
+        timeSeries: [
+          {
+            timeDefines: [
+              '2026-12-26T11:00:00+09:00',
+              '2026-12-27T00:00:00+09:00',
+              '2026-12-28T00:00:00+09:00',
+            ],
+            areas: [
+              {
+                weathers: ['くもり', '晴れ', '晴れ'],
+                weatherCodes: ['200', '100', '100'],
+              },
+            ],
+          },
+          {
+            timeDefines: [
+              '2026-12-26T12:00:00+09:00',
+              '2026-12-27T06:00:00+09:00',
+              '2026-12-27T12:00:00+09:00',
+            ],
+            areas: [{ pops: ['20', '10', '0'] }],
+          },
+          {
+            timeDefines: [
+              '2026-12-26T09:00:00+09:00',
+              '2026-12-27T00:00:00+09:00',
+              '2026-12-27T09:00:00+09:00',
+            ],
+            areas: [{ temps: ['8', '1', '9'] }],
+          },
+        ],
+      },
+      {
+        timeSeries: [
+          {
+            timeDefines: [
+              '2026-12-27T00:00:00+09:00',
+              '2026-12-28T00:00:00+09:00',
+              '2026-12-29T00:00:00+09:00',
+              '2026-12-30T00:00:00+09:00',
+              '2026-12-31T00:00:00+09:00',
+              '2027-01-01T00:00:00+09:00',
+              '2027-01-02T00:00:00+09:00',
+            ],
+            areas: [
+              {
+                weatherCodes: ['100', '100', '101', '202', '400', '101', '100'],
+                pops: ['', '10', '20', '60', '80', '20', '10'],
+              },
+            ],
+          },
+          {
+            timeDefines: [
+              '2026-12-27T00:00:00+09:00',
+              '2026-12-28T00:00:00+09:00',
+              '2026-12-29T00:00:00+09:00',
+              '2026-12-30T00:00:00+09:00',
+              '2026-12-31T00:00:00+09:00',
+              '2027-01-01T00:00:00+09:00',
+              '2027-01-02T00:00:00+09:00',
+            ],
+            areas: [
+              {
+                tempsMin: ['', '0', '2', '4', '-1', '1', '2'],
+                tempsMax: ['', '10', '12', '9', '3', '8', '11'],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const days = parseJmaWeeklyForecast(sampleJma);
+    expect(days).toHaveLength(7);
+    expect(days[0].shortDate).toBe('12/26');
+    expect(days[0].condition).toBe('多雲');
+    expect(days[0].pop).toBe(20);
+    expect(days[1].shortDate).toBe('12/27');
+    expect(days[1].tempMin).toBe(1);
+    expect(days[1].tempMax).toBe(9);
+    expect(days[5].condition).toBe('降雪');
+  });
+});
+

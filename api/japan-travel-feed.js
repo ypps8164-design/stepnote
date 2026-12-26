@@ -3,14 +3,6 @@ const GOOGLE_NEWS_JAPAN_RSS =
 
 const EXCHANGE_RATE_URL = 'https://open.er-api.com/v6/latest/JPY';
 
-// 日本氣象廳 (JMA) 官方公開預報區域代碼
-const JMA_CITIES = [
-  { id: 'tokyo', name: '東京', jmaCode: '130000' },
-  { id: 'kyoto', name: '京都', jmaCode: '260000' },
-  { id: 'osaka', name: '大阪', jmaCode: '270000' },
-  { id: 'sapporo', name: '札幌', jmaCode: '016000' },
-];
-
 function decodeXmlEntities(str) {
   return String(str || '')
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
@@ -74,45 +66,41 @@ function parseRssItems(xmlText, maxItems = 6) {
   return results;
 }
 
-function jmaWeatherToZhTw(jpText) {
-  const s = String(jpText || '');
-  if (s.includes('雪')) return '降雪';
-  if (s.includes('雷')) return '雷雨';
-  if (s.includes('雨') && s.includes('晴')) return '晴偶雨';
-  if (s.includes('雨')) return '有雨';
-  if (s.includes('晴') && (s.includes('くもり') || s.includes('曇'))) return '晴多雲';
-  if (s.includes('晴')) return '晴朗';
-  if (s.includes('くもり') || s.includes('曇')) return '多雲';
-  return '多雲';
-}
-
-async function fetchJmaCityWeather(city) {
-  const url = `https://www.jma.go.jp/bosai/forecast/data/forecast/${city.jmaCode}.json`;
-  const r = await fetch(url, { signal: AbortSignal.timeout(4500) });
+async function fetchJmaRawJson(jmaCode) {
+  if (!/^[0-9]{6}$/.test(String(jmaCode || ''))) return null;
+  const url = `https://www.jma.go.jp/bosai/forecast/data/forecast/${jmaCode}.json`;
+  const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
   if (!r.ok) return null;
-  const data = await r.json();
-  const jpWeather = data?.[0]?.timeSeries?.[0]?.areas?.[0]?.weathers?.[0] || '';
-  const shortTemps = (data?.[0]?.timeSeries?.[2]?.areas?.[0]?.temps || [])
-    .map((v) => Number.parseInt(v, 10))
-    .filter((n) => !Number.isNaN(n));
-  const weekMax = (data?.[1]?.timeSeries?.[1]?.areas?.[0]?.tempsMax || [])
-    .map((v) => Number.parseInt(v, 10))
-    .filter((n) => !Number.isNaN(n));
-  const tempC = shortTemps[shortTemps.length - 1] ?? weekMax[0] ?? null;
-  if (tempC === null) return null;
-
-  return {
-    id: city.id,
-    name: city.name,
-    tempC,
-    condition: jmaWeatherToZhTw(jpWeather),
-  };
+  return r.json();
 }
 
-export default async function handler(_req, res) {
+export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'public, s-maxage=1800, stale-while-revalidate=3600');
 
-  const [newsSettled, rateSettled, ...weatherSettledList] = await Promise.allSettled([
+  const reqUrl = new URL(req?.url || '/api/japan-travel-feed', 'http://localhost');
+  const mode = reqUrl.searchParams.get('mode') || 'full';
+  const rawCode = reqUrl.searchParams.get('jmaCode') || '130000';
+  const jmaCode = /^[0-9]{6}$/.test(rawCode) ? rawCode : '130000';
+
+  // 快速切換自訂城市時僅抓取該地區 JMA 週間預報
+  if (mode === 'weather') {
+    try {
+      const jmaRaw = await fetchJmaRawJson(jmaCode);
+      return res.status(200).json({
+        updatedAt: new Date().toISOString(),
+        jmaCode,
+        jmaRaw,
+      });
+    } catch {
+      return res.status(200).json({
+        updatedAt: new Date().toISOString(),
+        jmaCode,
+        jmaRaw: null,
+      });
+    }
+  }
+
+  const [newsSettled, rateSettled, jmaSettled] = await Promise.allSettled([
     fetch(GOOGLE_NEWS_JAPAN_RSS, {
       headers: {
         'User-Agent': 'StepNoteTravelJournal/1.0 (+https://stepnote-sable.vercel.app)',
@@ -123,7 +111,7 @@ export default async function handler(_req, res) {
     fetch(EXCHANGE_RATE_URL, {
       signal: AbortSignal.timeout(5000),
     }).then((r) => (r.ok ? r.json() : null)),
-    ...JMA_CITIES.map((city) => fetchJmaCityWeather(city)),
+    fetchJmaRawJson(jmaCode),
   ]);
 
   const news =
@@ -141,14 +129,13 @@ export default async function handler(_req, res) {
     jpyToTwd = Number(rateSettled.value.rates.TWD.toFixed(4));
   }
 
-  const weather = weatherSettledList
-    .map((s) => (s.status === 'fulfilled' ? s.value : null))
-    .filter(Boolean);
+  const jmaRaw = jmaSettled.status === 'fulfilled' ? jmaSettled.value : null;
 
   return res.status(200).json({
     updatedAt: new Date().toISOString(),
     jpyToTwd,
-    weather,
+    jmaCode,
+    jmaRaw,
     news,
   });
 }
