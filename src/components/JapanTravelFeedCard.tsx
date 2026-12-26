@@ -581,7 +581,7 @@ export const JapanTravelFeedCard: React.FC<JapanTravelFeedCardProps> = ({
           <img
             src="/logo-mark.png"
             alt="步旅日本旅訊"
-            className="w-10 h-10 rounded-xl object-contain shrink-0"
+            className="w-10 h-10 object-contain shrink-0 block"
           />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">

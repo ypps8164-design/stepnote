@@ -78,7 +78,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             <img
               src="/logo-mark.png"
               alt="步旅 StepNote Logo"
-              className="w-14 h-14 rounded-2xl object-contain shrink-0 group-hover:opacity-90 transition-opacity"
+              className="w-14 h-14 object-contain shrink-0 block group-hover:opacity-90 transition-opacity"
             />
             <div>
               <h1 className="text-[24px] font-bold text-[#1A1A1A] tracking-tight leading-tight">

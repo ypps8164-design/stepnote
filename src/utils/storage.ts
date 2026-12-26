@@ -6,7 +6,7 @@ import {
   type Step,
   type Trip,
 } from '../types/stepnote';
-import { createEmptyDay, generateId } from './time';
+import { createEmptyDay, generateId, sortStepsChronologically } from './time';
 
 export const STORAGE_KEY = 'stepnote_trips';
 export const INIT_FLAG_KEY = 'stepnote_initialized';
@@ -116,7 +116,7 @@ export function normalizeTrip(raw: Partial<Trip>): Trip {
             }))
           : [],
       },
-      steps,
+      steps: sortStepsChronologically(steps),
     });
   }
 

@@ -20,6 +20,7 @@ import {
   insertBackupIntoTimeline,
   moveMustStepWithCascade,
   resolveGoogleMapsUrl,
+  sortStepsChronologically,
   swapBackupWithMust,
 } from '../utils/time';
 import { BufferBlock } from './BufferBlock';
@@ -148,19 +149,16 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
     }));
   };
 
-  // 儲存新增或編輯的 Step
+  // 儲存新增或編輯的 Step（必去行程自動依開始時間先後排定）
   const handleSaveStep = (saved: Step) => {
     onUpdateDay(currentDay.dayNumber, (d) => {
       const exists = d.steps.some((s) => s.id === saved.id);
-      if (exists) {
-        return {
-          ...d,
-          steps: d.steps.map((s) => (s.id === saved.id ? saved : s)),
-        };
-      }
+      const nextSteps = exists
+        ? d.steps.map((s) => (s.id === saved.id ? saved : s))
+        : [...d.steps, saved];
       return {
         ...d,
-        steps: [...d.steps, saved],
+        steps: sortStepsChronologically(nextSteps),
       };
     });
   };
@@ -201,8 +199,10 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   const handleAutoShiftNextStep = (nextStepId: string, newStartTime: string) => {
     onUpdateDay(currentDay.dayNumber, (d) => ({
       ...d,
-      steps: d.steps.map((s) =>
-        s.id === nextStepId ? { ...s, startTime: newStartTime } : s
+      steps: sortStepsChronologically(
+        d.steps.map((s) =>
+          s.id === nextStepId ? { ...s, startTime: newStartTime } : s
+        )
       ),
     }));
   };

@@ -32,7 +32,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <img
               src="/logo-mark.png"
               alt="步旅 StepNote Logo"
-              className="w-8 h-8 rounded-lg object-contain shrink-0"
+              className="w-8 h-8 object-contain shrink-0 block"
             />
             <div className="flex items-baseline gap-2.5 min-w-0">
               <span className="font-serif-jp text-[18px] font-bold tracking-wide text-[#1A1A1A]">

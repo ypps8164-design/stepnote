@@ -130,6 +130,7 @@ export const StepCard: React.FC<StepCardProps> = ({
             <button
               type="button"
               aria-label={`將 ${step.title} 上移`}
+              title="與上一站互換時段"
               disabled={!canMoveUp}
               onClick={onMoveUp}
               className="p-1 border border-[#E2E2DF] text-[#1A1A1A] hover:border-[#1A1A1A] disabled:opacity-30 disabled:hover:border-[#E2E2DF] cursor-pointer disabled:cursor-not-allowed"
@@ -139,6 +140,7 @@ export const StepCard: React.FC<StepCardProps> = ({
             <button
               type="button"
               aria-label={`將 ${step.title} 下移`}
+              title="與下一站互換時段"
               disabled={!canMoveDown}
               onClick={onMoveDown}
               className="p-1 border border-[#E2E2DF] text-[#1A1A1A] hover:border-[#1A1A1A] disabled:opacity-30 disabled:hover:border-[#E2E2DF] cursor-pointer disabled:cursor-not-allowed"

@@ -46,17 +46,16 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
       <main className="flex-1 px-6 py-7 flex flex-col justify-between">
         {page === 1 && (
           <div className="space-y-6 animate-fade-in">
-            {/* 和紙原畫封面框 */}
-            <div className="bg-white border border-[#E2E2DF] p-3.5">
-              <div className="border border-[#E2E2DF] overflow-hidden bg-[#FAF9F6]">
-                <img
-                  src="/logo-washi.jpg"
-                  alt="步旅 StepNote 歡迎扉頁標誌"
-                  className="w-full aspect-square object-cover block"
-                />
-              </div>
-              <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A3A3A3] num-tabular">
+            {/* 無白邊印記扉頁主視覺 */}
+            <div className="py-6 flex flex-col items-center justify-center border-b border-[#E2E2DF]">
+              <img
+                src="/logo-mark.png"
+                alt="步旅 StepNote 歡迎扉頁標誌"
+                className="w-28 h-28 object-contain block"
+              />
+              <div className="mt-4 flex items-center gap-3 text-[11px] text-[#A3A3A3] num-tabular tracking-widest">
                 <span>步旅 StepNote · 扉頁</span>
+                <span>·</span>
                 <span>FOR 2–4 TRAVELERS</span>
               </div>
             </div>
@@ -132,7 +131,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                   · <strong className="text-[#1A1A1A]">防趕場步間留白</strong>：填入移動與緩衝時間，銜接不及時自動反白提醒。
                 </li>
                 <li>
-                  · <strong className="text-[#1A1A1A]">自動順延與接續</strong>：新增下一站預設帶入 +30 分鐘；上下移動卡片自動順延時間。
+                  · <strong className="text-[#1A1A1A]">依時間自動排程</strong>：新增必去行程自動依時間先後排入；上下調整順序時互換原時段不亂跳。
                 </li>
                 <li>
                   · <strong className="text-[#1A1A1A]">備案一鍵換位</strong>：下雨或走累時，將備案一鍵替換任一必去行程並繼承原時段。

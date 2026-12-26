@@ -6,6 +6,7 @@ import {
   getBufferConflict,
   getDefaultNextStartTime,
   moveMustStepWithCascade,
+  sortStepsChronologically,
   swapBackupWithMust,
 } from './time';
 
@@ -23,7 +24,7 @@ const makeStep = (overrides: Partial<Step>): Step => ({
   ...overrides,
 });
 
-describe('StepNote 時間軸與備案交換邏輯', () => {
+describe('StepNote 時間軸排序、互換順序與備案交換邏輯', () => {
   it('能精準偵測步間留白時間過緊與差額分鐘數', () => {
     const prev = makeStep({ startTime: '09:30', durationMin: 90, travelAfterMin: 20, bufferAfterMin: 10 });
     // prev 結束 11:00 + 30 分 = 最早 11:30
@@ -39,20 +40,54 @@ describe('StepNote 時間軸與備案交換邏輯', () => {
     expect(safe.shortfallMin).toBe(0);
   });
 
-  it('新增一站預設帶入最後一站結束時間 + 30 分鐘', () => {
-    const steps = [makeStep({ startTime: '10:00', durationMin: 90 })]; // 11:30 結束
-    expect(getDefaultNextStartTime(steps)).toBe('12:00');
+  it('新增一站預設帶入最晚結束一站的結束時間 + 30 分鐘', () => {
+    const steps = [
+      makeStep({ id: 'late', startTime: '14:00', durationMin: 90 }), // 15:30 結束
+      makeStep({ id: 'early', startTime: '09:00', durationMin: 60 }),
+    ];
+    expect(getDefaultNextStartTime(steps)).toBe('16:00');
   });
 
-  it('上下移動時自動順延重算兩站開始時間', () => {
-    const s1 = makeStep({ id: 's1', title: 'A', startTime: '09:00', durationMin: 60, travelAfterMin: 15, bufferAfterMin: 5 });
-    const s2 = makeStep({ id: 's2', title: 'B', startTime: '10:30', durationMin: 90, travelAfterMin: 10, bufferAfterMin: 10 });
-    const moved = moveMustStepWithCascade([s1, s2], 's2', 'up');
-    expect(moved[0].id).toBe('s2');
-    expect(moved[0].startTime).toBe('09:00');
-    // B 09:00 + 90 + 10 + 10 = 10:50
-    expect(moved[1].id).toBe('s1');
-    expect(moved[1].startTime).toBe('10:50');
+  it('新增或編輯必去行程時自動依開始時間先後排序，備案維持在後段', () => {
+    const afternoon = makeStep({ id: 's_pm', title: '晴空塔', startTime: '14:00' });
+    const backup = makeStep({ id: 'b1', status: 'backup', title: '雨天備案', startTime: '08:00' });
+    const morning = makeStep({ id: 's_am', title: '淺草寺', startTime: '09:30' });
+    const noon = makeStep({ id: 's_noon', title: '今半壽喜燒', startTime: '11:45' });
+
+    const sorted = sortStepsChronologically([afternoon, backup, morning, noon]);
+    expect(sorted.map((s) => s.id)).toEqual(['s_am', 's_noon', 's_pm', 'b1']);
+  });
+
+  it('上下調整行程順序時穩定互換原排定時段（時間不亂跳且反向移動可完全還原）', () => {
+    const s1 = makeStep({
+      id: 's1',
+      title: '淺草寺',
+      startTime: '09:00',
+      durationMin: 60,
+      travelMode: '地鐵',
+      travelAfterMin: 20,
+      bufferAfterMin: 10,
+    });
+    const s2 = makeStep({
+      id: 's2',
+      title: '晴空塔',
+      startTime: '13:30',
+      durationMin: 120,
+      travelAfterMin: 0,
+      bufferAfterMin: 0,
+    });
+
+    const movedUp = moveMustStepWithCascade([s1, s2], 's2', 'up');
+    expect(movedUp[0].id).toBe('s2');
+    expect(movedUp[0].startTime).toBe('09:00');
+    expect(movedUp[0].travelAfterMin).toBe(20);
+    expect(movedUp[1].id).toBe('s1');
+    expect(movedUp[1].startTime).toBe('13:30');
+    expect(movedUp[1].travelAfterMin).toBe(0);
+
+    // 再次下移應 100% 還原原本時間與步間緩衝，不產生任何時間漂移
+    const movedBack = moveMustStepWithCascade(movedUp, 's2', 'down');
+    expect(movedBack).toEqual([s1, s2]);
   });
 
   it('備案替換必去行程時一鍵互換狀態與位置並繼承開始時間', () => {

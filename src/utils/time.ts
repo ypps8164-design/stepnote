@@ -80,66 +80,72 @@ export function getBufferConflict(prevStep: Step, nextStep: Step): BufferConflic
 }
 
 /**
+ * 將當日所有「必去（must）」行程依開始時間由早到晚穩定排序；
+ * 相同時間的行程維持既有相對順序，「備案（backup）」保留於陣列後段原順序。
+ */
+export function sortStepsChronologically(steps: Step[]): Step[] {
+  const mustSteps = steps
+    .filter((s) => s.status === 'must')
+    .sort((a, b) => parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime));
+  const backupSteps = steps.filter((s) => s.status === 'backup');
+  return [...mustSteps, ...backupSteps];
+}
+
+/**
  * 新增一站預設開始時間：
- * 若當日已有必去行程，自動帶入「最後一站結束時間 + 30 分鐘」；否則預設 "09:00"
+ * 若當日已有必去行程，自動帶入「最晚結束一站的結束時間 + 30 分鐘」；否則預設 "09:00"
  */
 export function getDefaultNextStartTime(steps: Step[]): string {
   const mustSteps = steps.filter((s) => s.status === 'must');
   if (mustSteps.length === 0) return '09:00';
-  const lastStep = mustSteps[mustSteps.length - 1];
-  const suggestedMin = getStepEndMinutes(lastStep) + 30;
+  const latestEndMin = Math.max(...mustSteps.map((s) => getStepEndMinutes(s)));
+  const suggestedMin = latestEndMin + 30;
   return formatMinutesToInputTime(Math.min(23 * 60 + 30, suggestedMin));
 }
 
 /**
- * 上下移動必去行程並自動順延重算兩站開始時間：
- * 互換後的新前站繼承原前站的開始時間 T0；
- * 新後站開始時間 = T0 + 新前站停留時間 + 新前站移動時間 + 新前站緩衝時間
+ * 上下調整必去行程順序（穩定互換兩站時段，不重算覆蓋既有排定時間，避免時間亂跳）：
+ * 兩張相鄰必去卡片交換位置並互換各自的排定開始時間（以及該時段後的步間留白設定），
+ * 確保整日時間點不漂移，且再次反向點擊即可 100% 還原。
  */
 export function moveMustStepWithCascade(
   steps: Step[],
   stepId: string,
   direction: 'up' | 'down'
 ): Step[] {
-  const mustIndices: number[] = [];
-  steps.forEach((s, idx) => {
-    if (s.status === 'must') mustIndices.push(idx);
-  });
+  const ordered = sortStepsChronologically(steps);
+  const mustSteps = ordered.filter((s) => s.status === 'must');
+  const backupSteps = ordered.filter((s) => s.status === 'backup');
 
-  const posInMust = mustIndices.findIndex((idx) => steps[idx].id === stepId);
-  if (posInMust === -1) return steps;
+  const posInMust = mustSteps.findIndex((s) => s.id === stepId);
+  if (posInMust === -1) return ordered;
 
   const targetPosInMust = direction === 'up' ? posInMust - 1 : posInMust + 1;
-  if (targetPosInMust < 0 || targetPosInMust >= mustIndices.length) return steps;
+  if (targetPosInMust < 0 || targetPosInMust >= mustSteps.length) return ordered;
 
-  const firstIdx = Math.min(mustIndices[posInMust], mustIndices[targetPosInMust]);
-  const secondIdx = Math.max(mustIndices[posInMust], mustIndices[targetPosInMust]);
+  const firstIdx = Math.min(posInMust, targetPosInMust);
+  const secondIdx = Math.max(posInMust, targetPosInMust);
 
-  const originalFirst = steps[firstIdx];
-  const originalSecond = steps[secondIdx];
+  const originalFirst = mustSteps[firstIdx];
+  const originalSecond = mustSteps[secondIdx];
 
-  const anchorStartMin = parseTimeToMinutes(originalFirst.startTime);
-  const newFirstStart = formatMinutesToInputTime(anchorStartMin);
-
-  const newFirstDuration = Math.max(0, originalSecond.durationMin || 0);
-  const newFirstGap =
-    Math.max(0, originalSecond.travelAfterMin || 0) +
-    Math.max(0, originalSecond.bufferAfterMin || 0);
-
-  const newSecondStartMin = anchorStartMin + newFirstDuration + newFirstGap;
-  const newSecondStart = formatMinutesToInputTime(newSecondStartMin);
-
-  const nextSteps = [...steps];
-  nextSteps[firstIdx] = {
+  const nextMust = [...mustSteps];
+  nextMust[firstIdx] = {
     ...originalSecond,
-    startTime: newFirstStart,
+    startTime: originalFirst.startTime,
+    travelMode: originalFirst.travelMode,
+    travelAfterMin: originalFirst.travelAfterMin,
+    bufferAfterMin: originalFirst.bufferAfterMin,
   };
-  nextSteps[secondIdx] = {
+  nextMust[secondIdx] = {
     ...originalFirst,
-    startTime: newSecondStart,
+    startTime: originalSecond.startTime,
+    travelMode: originalSecond.travelMode,
+    travelAfterMin: originalSecond.travelAfterMin,
+    bufferAfterMin: originalSecond.bufferAfterMin,
   };
 
-  return nextSteps;
+  return [...nextMust, ...backupSteps];
 }
 
 /**
@@ -174,7 +180,7 @@ export function swapBackupWithMust(
   const nextSteps = [...steps];
   nextSteps[mustIdx] = promotedStep;
   nextSteps[backupIdx] = demotedStep;
-  return nextSteps;
+  return sortStepsChronologically(nextSteps);
 }
 
 /**
@@ -184,26 +190,15 @@ export function insertBackupIntoTimeline(steps: Step[], backupId: string): Step[
   const backupStep = steps.find((s) => s.id === backupId && s.status === 'backup');
   if (!backupStep) return steps;
 
-  const startTime = backupStep.startTime || getDefaultNextStartTime(steps);
+  const remaining = steps.filter((s) => s.id !== backupId);
+  const startTime = getDefaultNextStartTime(remaining);
   const promoted: Step = {
     ...backupStep,
     status: 'must',
     startTime,
   };
 
-  const remaining = steps.filter((s) => s.id !== backupId);
-  const mustList = remaining.filter((s) => s.status === 'must');
-  const backupList = remaining.filter((s) => s.status === 'backup');
-
-  const promotedStartMin = parseTimeToMinutes(promoted.startTime);
-  const insertAt = mustList.findIndex((s) => parseTimeToMinutes(s.startTime) > promotedStartMin);
-  if (insertAt === -1) {
-    mustList.push(promoted);
-  } else {
-    mustList.splice(insertAt, 0, promoted);
-  }
-
-  return [...mustList, ...backupList];
+  return sortStepsChronologically([...remaining, promoted]);
 }
 
 /**
