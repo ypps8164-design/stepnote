@@ -1,3 +1,4 @@
+import { isCountryId } from '../data/countries';
 import { createSampleTrip } from '../data/sampleTrip';
 import {
   DEFAULT_PACKING_ITEMS,
@@ -123,6 +124,7 @@ export function normalizeTrip(raw: Partial<Trip>): Trip {
   return {
     id: String(raw.id || generateId('trip')),
     title: String(raw.title || '未命名旅程').trim(),
+    ...(isCountryId(raw.country) ? { country: raw.country } : {}),
     startDate: String(raw.startDate || new Date().toISOString().slice(0, 10)),
     daysCount,
     members: members.length > 0 ? members : ['我'],

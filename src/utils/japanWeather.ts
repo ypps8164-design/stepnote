@@ -547,7 +547,7 @@ export function jmaCodeToWeatherInfo(
   return { condition: '多雲', icon: 'cloud' };
 }
 
-function formatDateLabels(dateStr: string, isFirst: boolean): { shortDate: string; weekdayLabel: string } {
+export function formatDateLabels(dateStr: string, isFirst: boolean): { shortDate: string; weekdayLabel: string } {
   const [y, m, d] = dateStr.split('-').map((v) => Number.parseInt(v, 10));
   const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
   const wd = WEEKDAYS_ZH[dt.getUTCDay()] || '';

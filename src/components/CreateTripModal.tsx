@@ -1,6 +1,13 @@
 import { Minus, Plus } from 'lucide-react';
 import React, { useState } from 'react';
-import { CURRENCY_META, type Trip } from '../types/stepnote';
+import {
+  COUNTRIES,
+  COUNTRY_IDS,
+  FEED_COUNTRY_STORAGE_KEY,
+  getCountryReminderTexts,
+  type CountryConfig,
+} from '../data/countries';
+import { CURRENCY_META, type CountryId, type Trip } from '../types/stepnote';
 import { isCoarseTouchDevice } from '../utils/mobileViewport';
 import { createDefaultPackingList } from '../utils/storage';
 import { createEmptyDay, generateId } from '../utils/time';
@@ -12,8 +19,9 @@ interface CreateTripModalProps {
   onCreated: (newTrip: Trip) => void;
 }
 
-const CURRENCY_CODES = ['JPY', 'KRW', 'USD', 'EUR', 'THB', 'HKD', 'TWD'];
+const CURRENCY_CODES = ['JPY', 'KRW', 'THB', 'VND', 'USD', 'CNY', 'EUR', 'HKD', 'TWD'];
 const DAY_PRESETS = [3, 4, 5, 7, 10];
+type TripCountryChoice = CountryId | 'other';
 
 export const CreateTripModal: React.FC<CreateTripModalProps> = ({
   open,
@@ -24,6 +32,7 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
   const [shouldDesktopAutofocus] = useState(() => !isCoarseTouchDevice());
 
   const [stepIndex, setStepIndex] = useState<1 | 2 | 3>(1);
+  const [country, setCountry] = useState<TripCountryChoice>('jp');
   const [title, setTitle] = useState('');
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [daysInput, setDaysInput] = useState('5');
@@ -42,6 +51,7 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
 
   const resetAndClose = () => {
     setStepIndex(1);
+    setCountry('jp');
     setTitle('');
     setStartDate(todayStr);
     setDaysInput('5');
@@ -52,6 +62,19 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
     setExchangeRate('0.21');
     setErrorMsg('');
     onClose();
+  };
+
+  const handleCountryChange = (nextCountry: TripCountryChoice) => {
+    setCountry(nextCountry);
+    if (nextCountry !== 'other') {
+      const cfg: CountryConfig = COUNTRIES[nextCountry];
+      setCurrency(cfg.currency);
+      if (cfg.currency === baseCurrency) {
+        setExchangeRate('1');
+      } else if (baseCurrency === 'TWD' && CURRENCY_META[cfg.currency]) {
+        setExchangeRate(String(CURRENCY_META[cfg.currency].defaultRateToTwd));
+      }
+    }
   };
 
   const handleCurrencyChange = (nextCurrency: string) => {
@@ -148,10 +171,25 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
       days.push(createEmptyDay(i));
     }
 
+    if (country !== 'other' && days[0]) {
+      const reminderTexts = getCountryReminderTexts(country);
+      days[0].note.reminders = reminderTexts.map((text) => ({
+        id: generateId('rem'),
+        text,
+        done: false,
+      }));
+      try {
+        localStorage.setItem(FEED_COUNTRY_STORAGE_KEY, country);
+      } catch {
+        // ignore
+      }
+    }
+
     const now = new Date().toISOString();
     const trip: Trip = {
       id: generateId('trip'),
       title: title.trim(),
+      ...(country !== 'other' ? { country } : {}),
       startDate,
       daysCount: finalDaysCount,
       members: members.map((m) => m.trim()).filter(Boolean),
@@ -249,6 +287,41 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
       {stepIndex === 1 && (
         <div className="space-y-4">
           <div>
+            <span className="block text-[13px] font-medium text-[#1A1A1A] mb-1.5">
+              目的地國家
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="目的地國家">
+              {COUNTRY_IDS.map((cid) => (
+                <button
+                  key={cid}
+                  type="button"
+                  id={`btn-trip-country-${cid}`}
+                  onClick={() => handleCountryChange(cid)}
+                  className={`px-3 py-1.5 text-[12.5px] border cursor-pointer transition-colors ${
+                    country === cid
+                      ? 'border-[#1A1A1A] bg-[#1A1A1A] text-white font-medium'
+                      : 'border-[#E2E2DF] bg-[#FAF9F6] text-[#1A1A1A] hover:border-[#1A1A1A]'
+                  }`}
+                >
+                  {COUNTRIES[cid].label}
+                </button>
+              ))}
+              <button
+                type="button"
+                id="btn-trip-country-other"
+                onClick={() => handleCountryChange('other')}
+                className={`px-3 py-1.5 text-[12.5px] border cursor-pointer transition-colors ${
+                  country === 'other'
+                    ? 'border-[#1A1A1A] bg-[#1A1A1A] text-white font-medium'
+                    : 'border-[#E2E2DF] bg-[#FAF9F6] text-[#666666] hover:border-[#1A1A1A]'
+                }`}
+              >
+                其他
+              </button>
+            </div>
+          </div>
+
+          <div>
             <label htmlFor="input-trip-title" className="block text-[13px] font-medium text-[#1A1A1A] mb-1.5">
               旅程名稱
             </label>
@@ -264,7 +337,11 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
                   goNextStep();
                 }
               }}
-              placeholder="例如：2026 東京五日散步"
+              placeholder={
+                country === 'other'
+                  ? '例如：2026 歐洲十日散步'
+                  : `例如：2026 ${COUNTRIES[country].label}五日散步`
+              }
               autoFocus={shouldDesktopAutofocus}
               className="w-full px-3 py-2.5 bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] text-[#1A1A1A] placeholder:text-[#A3A3A3]"
             />
@@ -341,7 +418,10 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
           </div>
 
           <p className="text-[12px] text-[#666666]">
-            系統將自動為你生成 Day 1 ～ Day {parsedDaysCount} 的空白步履頁面。
+            系統將自動生成 Day 1 ～ Day {parsedDaysCount} 步履頁面
+            {country !== 'other'
+              ? `，並自動帶入「${COUNTRIES[country].label}」幣別（${COUNTRIES[country].currency}）與出發前提醒。`
+              : '。'}
           </p>
         </div>
       )}

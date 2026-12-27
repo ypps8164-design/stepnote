@@ -11,7 +11,7 @@ interface TripSettingsModalProps {
   onSave: (updatedTrip: Trip) => void;
 }
 
-const CURRENCY_CODES = ['JPY', 'KRW', 'USD', 'EUR', 'THB', 'HKD', 'TWD'];
+const CURRENCY_CODES = ['JPY', 'KRW', 'THB', 'VND', 'USD', 'CNY', 'EUR', 'HKD', 'TWD'];
 
 export const TripSettingsModal: React.FC<TripSettingsModalProps> = (props) => {
   if (!props.open) return null;

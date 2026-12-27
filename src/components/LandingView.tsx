@@ -2,7 +2,7 @@ import { ArrowRight, BookOpen } from 'lucide-react';
 import React from 'react';
 import type { Trip } from '../types/stepnote';
 import { formatTripDateRange } from '../utils/time';
-import { JapanTravelFeedCard } from './JapanTravelFeedCard';
+import { DestinationFeedCard } from './DestinationFeedCard';
 
 interface LandingViewProps {
   trips: Trip[];
@@ -173,9 +173,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
             </div>
 
-            {/* 右欄：日本最新旅行資訊與新制分享中心（取代原本無互動的靜態展示圖框） */}
+            {/* 右欄：近期目的地旅訊中心（支援日本、韓國、泰國、越南、美國、中國） */}
             <div className="md:col-span-5">
-              <JapanTravelFeedCard
+              <DestinationFeedCard
                 recentTrip={recentTrip}
                 onAddReminderToTrip={onAddReminderToRecentTrip}
                 onApplyLiveRateToTrip={onApplyLiveRateToRecentTrip}

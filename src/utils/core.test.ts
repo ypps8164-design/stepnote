@@ -305,3 +305,76 @@ describe('日本自訂目的地搜尋與 JMA 一週 7 日天氣預報解析', ()
   });
 });
 
+import {
+  COUNTRY_IDS,
+  formatCountryRateDisplay,
+  getCountryReminderTexts,
+  getTripCountry,
+  inferCountryFromCurrency,
+} from '../data/countries';
+import { parseOpenMeteoDaily, wmoCodeToWeatherInfo } from './globalWeather';
+
+describe('多國目的地設定、匯率格式與 Open-Meteo 一週天氣解析', () => {
+  it('能由幣別正確推斷國家，且手動指定 trip.country 優先於幣別推斷', () => {
+    expect(inferCountryFromCurrency('JPY')).toBe('jp');
+    expect(inferCountryFromCurrency('KRW')).toBe('kr');
+    expect(inferCountryFromCurrency('THB')).toBe('th');
+    expect(inferCountryFromCurrency('VND')).toBe('vn');
+    expect(inferCountryFromCurrency('USD')).toBe('us');
+    expect(inferCountryFromCurrency('CNY')).toBe('cn');
+    expect(inferCountryFromCurrency('EUR')).toBeUndefined();
+
+    expect(getTripCountry({ currency: 'USD', country: 'vn' })).toBe('vn');
+    expect(getTripCountry({ currency: 'THB' })).toBe('th');
+  });
+
+  it('韓元與越南盾以 1,000 單位顯示匯率，其餘國家以 1 單位顯示', () => {
+    expect(formatCountryRateDisplay('kr', 0.0235)).toBe('1,000 KRW ≈ 23.50 TWD');
+    expect(formatCountryRateDisplay('vn', 0.00125)).toBe('1,000 VND ≈ 1.25 TWD');
+    expect(formatCountryRateDisplay('jp', 0.212)).toBe('1 JPY ≈ 0.212 TWD');
+    expect(formatCountryRateDisplay('us', 32.15)).toBe('1 USD ≈ 32.15 TWD');
+  });
+
+  it('六個支援國家皆具備出發前提醒文字清單', () => {
+    for (const cid of COUNTRY_IDS) {
+      expect(getCountryReminderTexts(cid).length).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('能正確轉換 WMO 天氣代碼與解析 Open-Meteo 7 日天氣預報', () => {
+    expect(wmoCodeToWeatherInfo(0)).toEqual({ condition: '晴朗', icon: 'sun' });
+    expect(wmoCodeToWeatherInfo(63)).toEqual({ condition: '中雨', icon: 'rain' });
+    expect(wmoCodeToWeatherInfo(75)).toEqual({ condition: '大雪', icon: 'snow' });
+    expect(wmoCodeToWeatherInfo(95)).toEqual({ condition: '雷陣雨', icon: 'storm' });
+
+    const sampleOpenMeteo = {
+      daily: {
+        time: [
+          '2026-12-27',
+          '2026-12-28',
+          '2026-12-29',
+          '2026-12-30',
+          '2026-12-31',
+          '2027-01-01',
+          '2027-01-02',
+        ],
+        weather_code: [0, 2, 3, 61, 80, 71, 95],
+        temperature_2m_max: [31.6, 32.2, 30.1, 28.9, 29.4, 27.2, 30.8],
+        temperature_2m_min: [23.4, 24.1, 22.8, 22.0, 23.1, 21.5, 24.0],
+        precipitation_probability_max: [10, 20, 35, 70, 80, 15, 90],
+      },
+    };
+
+    const days = parseOpenMeteoDaily(sampleOpenMeteo);
+    expect(days).toHaveLength(7);
+    expect(days[0].shortDate).toBe('12/27');
+    expect(days[0].weekdayLabel).toContain('今日');
+    expect(days[0].condition).toBe('晴朗');
+    expect(days[0].tempMin).toBe(23);
+    expect(days[0].tempMax).toBe(32);
+    expect(days[0].pop).toBe(10);
+    expect(days[6].icon).toBe('storm');
+  });
+});
+
+

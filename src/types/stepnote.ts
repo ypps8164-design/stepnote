@@ -71,9 +71,12 @@ export const DEFAULT_PACKING_ITEMS: string[] = [
   '日幣／外幣現鈔與信用卡',
 ];
 
+export type CountryId = 'jp' | 'kr' | 'th' | 'vn' | 'us' | 'cn';
+
 export interface Trip {
   id: string;
   title: string;
+  country?: CountryId; // 目的地國家（選填，未設定時依幣別推斷）
   startDate: string; // "YYYY-MM-DD"
   daysCount: number; // 1 ~ 30
   members: string[]; // 1 ~ 4 人
@@ -123,9 +126,11 @@ export interface TransferItem {
 export const CURRENCY_META: Record<string, { symbol: string; label: string; defaultRateToTwd: number }> = {
   JPY: { symbol: '¥', label: '日圓 JPY', defaultRateToTwd: 0.21 },
   KRW: { symbol: '₩', label: '韓元 KRW', defaultRateToTwd: 0.024 },
-  USD: { symbol: 'US$', label: '美金 USD', defaultRateToTwd: 32.0 },
-  EUR: { symbol: '€', label: '歐元 EUR', defaultRateToTwd: 34.5 },
   THB: { symbol: '฿', label: '泰銖 THB', defaultRateToTwd: 0.95 },
+  VND: { symbol: '₫', label: '越南盾 VND', defaultRateToTwd: 0.00125 },
+  USD: { symbol: 'US$', label: '美金 USD', defaultRateToTwd: 32.0 },
+  CNY: { symbol: 'CN¥', label: '人民幣 CNY', defaultRateToTwd: 4.4 },
+  EUR: { symbol: '€', label: '歐元 EUR', defaultRateToTwd: 34.5 },
   HKD: { symbol: 'HK$', label: '港幣 HKD', defaultRateToTwd: 4.1 },
   TWD: { symbol: 'NT$', label: '新台幣 TWD', defaultRateToTwd: 1.0 },
 };
