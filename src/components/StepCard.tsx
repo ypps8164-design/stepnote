@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
+  CalendarDays,
   MapPin,
   Pencil,
   ShoppingBag,
@@ -20,6 +21,7 @@ interface StepCardProps {
   canMoveDown: boolean;
   onMoveUp: () => void;
   onMoveDown: () => void;
+  onMoveDay?: () => void;
   onEdit: () => void;
 }
 
@@ -47,6 +49,7 @@ export const StepCard: React.FC<StepCardProps> = ({
   canMoveDown,
   onMoveUp,
   onMoveDown,
+  onMoveDay,
   onEdit,
 }) => {
   const endTime = getStepEndTimeDisplay(step);
@@ -125,7 +128,7 @@ export const StepCard: React.FC<StepCardProps> = ({
             </a>
           </div>
 
-          {/* 排序與編輯按鈕 */}
+          {/* 排序、跨日轉移與編輯按鈕 */}
           <div className="flex items-center gap-1 ml-auto">
             <button
               type="button"
@@ -147,6 +150,19 @@ export const StepCard: React.FC<StepCardProps> = ({
             >
               <ArrowDown className="w-3.5 h-3.5" strokeWidth={1.6} />
             </button>
+            {onMoveDay && (
+              <button
+                type="button"
+                id={`btn-move-day-${step.id}`}
+                aria-label={`將 ${step.title} 轉移至其他天`}
+                title="轉移至其他天"
+                onClick={onMoveDay}
+                className="inline-flex items-center gap-1 px-2 py-1 border border-[#E2E2DF] hover:border-[#1A1A1A] text-[11px] text-[#1A1A1A] cursor-pointer"
+              >
+                <CalendarDays className="w-3 h-3" strokeWidth={1.6} />
+                改天
+              </button>
+            )}
             <button
               type="button"
               aria-label={`編輯 ${step.title}`}

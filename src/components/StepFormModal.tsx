@@ -1,5 +1,6 @@
 import {
   ArrowRightLeft,
+  CalendarDays,
   ChevronDown,
   ChevronUp,
   ClipboardPaste,
@@ -19,19 +20,21 @@ import {
 } from '../types/stepnote';
 import { parseGoogleMapsUrlInput } from '../utils/maps';
 import { isCoarseTouchDevice } from '../utils/mobileViewport';
-import { generateId } from '../utils/time';
+import { generateId, getDayDateLabel } from '../utils/time';
 import { MobileModalSheet } from './MobileModalSheet';
 import { CategoryIcon } from './StepCard';
 
 interface StepFormModalProps {
   open: boolean;
   trip: Trip;
+  currentDayNumber?: number;
   initialStep?: Step | null;
   defaultStartTime: string;
   /** 專屬彈窗模式：'must' 為必去主行程，'backup' 為雨天／體力備案（兩者完全拆開不混在一起） */
   formMode: StepStatus;
   onClose: () => void;
   onSave: (step: Step) => void;
+  onMoveToDay?: (targetDayNumber: number, step: Step) => void;
   onDelete?: (stepId: string) => void;
 }
 
@@ -45,15 +48,21 @@ export const StepFormModal: React.FC<StepFormModalProps> = (props) => {
 
 const StepFormInner: React.FC<StepFormModalProps> = ({
   trip,
+  currentDayNumber,
   initialStep,
   defaultStartTime,
   formMode,
   onClose,
   onSave,
+  onMoveToDay,
   onDelete,
 }) => {
   const activeMode: StepStatus = initialStep?.status ?? formMode;
   const isBackupMode = activeMode === 'backup';
+  const canTransferDay = Boolean(
+    initialStep && currentDayNumber && onMoveToDay && trip.days.length > 1
+  );
+  const [targetDayNumber, setTargetDayNumber] = useState<number>(currentDayNumber ?? 1);
 
   const exp = initialStep?.expense;
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -187,11 +196,19 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
     };
   };
 
+  const isChangingDay = Boolean(
+    canTransferDay && currentDayNumber && targetDayNumber !== currentDayNumber
+  );
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const stepObj = buildStepPayload(activeMode);
     if (!stepObj) return;
-    onSave(stepObj);
+    if (isChangingDay && onMoveToDay) {
+      onMoveToDay(targetDayNumber, stepObj);
+    } else {
+      onSave(stepObj);
+    }
     onClose();
   };
 
@@ -199,7 +216,11 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
     const nextStatus: StepStatus = isBackupMode ? 'must' : 'backup';
     const stepObj = buildStepPayload(nextStatus);
     if (!stepObj) return;
-    onSave(stepObj);
+    if (isChangingDay && onMoveToDay) {
+      onMoveToDay(targetDayNumber, stepObj);
+    } else {
+      onSave(stepObj);
+    }
     onClose();
   };
 
@@ -222,13 +243,15 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
     ? '○ 備案口袋 · 免排開始時間，隨時可替換主行程'
     : '● 每日步履時間軸 · 必去站點';
 
-  const saveButtonLabel = isBackupMode
-    ? initialStep
-      ? '儲存備案'
-      : '收入備案口袋'
-    : initialStep
-      ? '儲存必去行程'
-      : '加入必去行程';
+  const saveButtonLabel = isChangingDay
+    ? `儲存並轉移至 Day ${targetDayNumber}`
+    : isBackupMode
+      ? initialStep
+        ? '儲存備案'
+        : '收入備案口袋'
+      : initialStep
+        ? '儲存必去行程'
+        : '加入必去行程';
 
   const footerContent = (
     <div className="flex items-center gap-2">
@@ -715,7 +738,33 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
           )}
         </div>
 
-        {/* 僅在「編輯既有項目」時提供一鍵移至備案／轉為必去，新增時完全不混淆 */}
+        {/* 僅在「編輯既有項目」時提供跨日轉移與一鍵移至備案／轉為必去 */}
+        {canTransferDay && (
+          <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E2E2DF] space-y-1.5">
+            <label
+              htmlFor="select-step-target-day"
+              className="flex items-center gap-1.5 text-[12px] font-medium text-[#1A1A1A]"
+            >
+              <CalendarDays className="w-3.5 h-3.5" strokeWidth={1.6} />
+              排定天數（可將此行程直接轉移至其他天）
+            </label>
+            <select
+              id="select-step-target-day"
+              value={targetDayNumber}
+              onChange={(e) => setTargetDayNumber(Number.parseInt(e.target.value, 10))}
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A] num-tabular"
+            >
+              {trip.days.map((day) => (
+                <option key={day.dayNumber} value={day.dayNumber}>
+                  Day {day.dayNumber}（{getDayDateLabel(trip.startDate, day.dayNumber)}）
+                  {day.dayNumber === currentDayNumber ? ' · 目前所在' : ''}
+                  {day.subtitle ? ` — ${day.subtitle}` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {initialStep && (
           <div className="pt-1">
             <button

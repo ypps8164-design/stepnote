@@ -6,6 +6,7 @@ import {
   getBufferConflict,
   getDefaultNextStartTime,
   moveMustStepWithCascade,
+  moveStepToAnotherDay,
   sortStepsChronologically,
   swapBackupWithMust,
 } from './time';
@@ -99,6 +100,47 @@ describe('StepNote 時間軸排序、互換順序與備案交換邏輯', () => {
     expect(swapped[0].startTime).toBe('14:00');
     expect(swapped[1].id).toBe('m1');
     expect(swapped[1].status).toBe('backup');
+  });
+
+  it('將已排定行程轉移至其他天時保留完整資料、重設舊步間緩衝並依時間自動排入目標天數', () => {
+    const s1 = makeStep({
+      id: 's1',
+      title: '淺草寺',
+      startTime: '11:30',
+      memo: '雷門拍照',
+      travelMode: '地鐵',
+      travelAfterMin: 20,
+      bufferAfterMin: 10,
+      expense: { actualAmount: 1500, currency: 'JPY', paidBy: '我', splitAmong: ['我', '小陳'] },
+    });
+    const day2Morning = makeStep({ id: 'd2_am', title: '築地市場', startTime: '08:30' });
+    const day2Afternoon = makeStep({ id: 'd2_pm', title: '銀座散步', startTime: '14:00' });
+    const day2Backup = makeStep({ id: 'd2_bk', status: 'backup', title: '美術館備案', startTime: '09:00' });
+
+    const days = [
+      {
+        dayNumber: 1,
+        subtitle: 'Day 1',
+        note: { hotelName: '', checkInOut: '', hotelMapUrl: '', reminders: [] },
+        steps: [s1],
+      },
+      {
+        dayNumber: 2,
+        subtitle: 'Day 2',
+        note: { hotelName: '', checkInOut: '', hotelMapUrl: '', reminders: [] },
+        steps: [day2Morning, day2Afternoon, day2Backup],
+      },
+    ];
+
+    const updated = moveStepToAnotherDay(days, 1, 2, s1);
+    expect(updated[0].steps).toHaveLength(0);
+    expect(updated[1].steps.map((s) => s.id)).toEqual(['d2_am', 's1', 'd2_pm', 'd2_bk']);
+    const moved = updated[1].steps.find((s) => s.id === 's1')!;
+    expect(moved.memo).toBe('雷門拍照');
+    expect(moved.expense?.actualAmount).toBe(1500);
+    expect(moved.travelAfterMin).toBe(0);
+    expect(moved.bufferAfterMin).toBe(0);
+    expect(moved.travelMode).toBeUndefined();
   });
 });
 

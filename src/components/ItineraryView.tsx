@@ -24,6 +24,7 @@ import {
   swapBackupWithMust,
 } from '../utils/time';
 import { BufferBlock } from './BufferBlock';
+import { MoveStepDayModal } from './MoveStepDayModal';
 import { CategoryIcon, StepCard } from './StepCard';
 import { StepFormModal } from './StepFormModal';
 import { SwapBackupModal } from './SwapBackupModal';
@@ -33,6 +34,7 @@ interface ItineraryViewProps {
   selectedDayNumber: number;
   onSelectDay: (dayNumber: number) => void;
   onUpdateDay: (dayNumber: number, updater: (day: Day) => Day) => void;
+  onMoveStepToDay: (fromDayNumber: number, toDayNumber: number, step: Step) => void;
   onNotify?: (message: string) => void;
 }
 
@@ -41,6 +43,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   selectedDayNumber,
   onSelectDay,
   onUpdateDay,
+  onMoveStepToDay,
   onNotify,
 }) => {
   const { mobileTyping } = useMobileViewport();
@@ -65,6 +68,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   const [defaultModalStatus, setDefaultModalStatus] = useState<StepStatus>('must');
 
   const [swapTargetBackup, setSwapTargetBackup] = useState<Step | null>(null);
+  const [moveDayTargetStep, setMoveDayTargetStep] = useState<Step | null>(null);
 
   if (!currentDay) return null;
 
@@ -600,6 +604,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                   canMoveDown={idx < mustSteps.length - 1}
                   onMoveUp={() => handleMoveMustStep(step.id, 'up')}
                   onMoveDown={() => handleMoveMustStep(step.id, 'down')}
+                  onMoveDay={trip.days.length > 1 ? () => setMoveDayTargetStep(step) : undefined}
                   onEdit={() => {
                     setEditingStep(step);
                     setDefaultModalStatus('must');
@@ -720,6 +725,16 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                       </a>
 
                       <div className="flex items-center gap-1.5">
+                        {trip.days.length > 1 && (
+                          <button
+                            type="button"
+                            id={`btn-move-day-${bStep.id}`}
+                            onClick={() => setMoveDayTargetStep(bStep)}
+                            className="px-2.5 py-1 rounded border border-[#E2E2DF] hover:border-[#1A1A1A] bg-white text-[11.5px] text-[#666666] hover:text-[#1A1A1A] cursor-pointer"
+                          >
+                            改天
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -806,12 +821,32 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
       <StepFormModal
         open={stepModalOpen}
         trip={trip}
+        currentDayNumber={currentDay.dayNumber}
         initialStep={editingStep}
         defaultStartTime={getDefaultNextStartTime(currentDay.steps)}
         formMode={defaultModalStatus}
         onClose={() => setStepModalOpen(false)}
         onSave={handleSaveStep}
+        onMoveToDay={(targetDayNumber, updatedStep) => {
+          onMoveStepToDay(currentDay.dayNumber, targetDayNumber, updatedStep);
+          onSelectDay(targetDayNumber);
+        }}
         onDelete={handleDeleteStep}
+      />
+
+      {/* 將行程轉移至其他天彈窗 */}
+      <MoveStepDayModal
+        open={Boolean(moveDayTargetStep)}
+        trip={trip}
+        currentDayNumber={currentDay.dayNumber}
+        step={moveDayTargetStep}
+        onClose={() => setMoveDayTargetStep(null)}
+        onConfirmMove={(targetDayNumber, updatedStep, jumpToTargetDay) => {
+          onMoveStepToDay(currentDay.dayNumber, targetDayNumber, updatedStep);
+          if (jumpToTargetDay) {
+            onSelectDay(targetDayNumber);
+          }
+        }}
       />
 
       {/* 備案設為主行程（替換或插入）彈窗 */}

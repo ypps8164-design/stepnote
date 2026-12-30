@@ -26,7 +26,7 @@ import {
   signInWithGooglePopup,
   signOutGoogle,
 } from './firebase';
-import type { Day, PackingItem, StandaloneExpense, Trip } from './types/stepnote';
+import type { Day, PackingItem, StandaloneExpense, Step, Trip } from './types/stepnote';
 import {
   createCloudTripDocument,
   disableTripCompanionInvite,
@@ -48,7 +48,7 @@ import {
   parseImportedJson,
   saveTripsToStorage,
 } from './utils/storage';
-import { generateId } from './utils/time';
+import { generateId, moveStepToAnotherDay } from './utils/time';
 
 type ScreenStage = 'landing' | 'welcome' | 'app';
 type TripTab = 'itinerary' | 'ledger' | 'checklist';
@@ -491,6 +491,16 @@ export function App() {
     }));
   };
 
+  // 將已排定行程轉移至其他天
+  const handleMoveStepToDay = (fromDayNumber: number, toDayNumber: number, step: Step) => {
+    if (!activeTrip || fromDayNumber === toDayNumber) return;
+    updateSingleTrip(activeTrip.id, (t) => ({
+      ...t,
+      days: moveStepToAnotherDay(t.days, fromDayNumber, toDayNumber, step),
+    }));
+    showToast(`已將「${step.title}」轉移至 Day ${toDayNumber}`);
+  };
+
   // 清單分頁：雙向同步打勾某日便條提醒
   const handleToggleDayReminder = (dayNumber: number, reminderId: string) => {
     handleUpdateDay(dayNumber, (d) => ({
@@ -904,6 +914,7 @@ export function App() {
                     setSelectedDayMap((m) => ({ ...m, [activeTrip.id]: dayNum }))
                   }
                   onUpdateDay={handleUpdateDay}
+                  onMoveStepToDay={handleMoveStepToDay}
                   onNotify={showToast}
                 />
               )}

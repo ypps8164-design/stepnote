@@ -202,6 +202,46 @@ export function insertBackupIntoTimeline(steps: Step[], backupId: string): Step[
 }
 
 /**
+ * 將已排定的行程（必去或備案）轉移至其他天，保留地點／時間／備註／花費並依目標天數的時間軸自動排序
+ */
+export function moveStepToAnotherDay(
+  days: Day[],
+  fromDayNumber: number,
+  toDayNumber: number,
+  stepToMove: Step
+): Day[] {
+  if (fromDayNumber === toDayNumber) return days;
+  const hasFrom = days.some((d) => d.dayNumber === fromDayNumber);
+  const hasTo = days.some((d) => d.dayNumber === toDayNumber);
+  if (!hasFrom || !hasTo) return days;
+
+  // 跨日後清除原本與前一天下一站綁定的步間交通／緩衝，保留其餘完整欄位
+  const transferredStep: Step = {
+    ...stepToMove,
+    travelMode: undefined,
+    travelAfterMin: 0,
+    bufferAfterMin: 0,
+  };
+
+  return days.map((day) => {
+    if (day.dayNumber === fromDayNumber) {
+      return {
+        ...day,
+        steps: day.steps.filter((s) => s.id !== stepToMove.id),
+      };
+    }
+    if (day.dayNumber === toDayNumber) {
+      const withoutDup = day.steps.filter((s) => s.id !== stepToMove.id);
+      return {
+        ...day,
+        steps: sortStepsChronologically([...withoutDup, transferredStep]),
+      };
+    }
+    return day;
+  });
+}
+
+/**
  * 建立空白天數資料
  */
 export function createEmptyDay(dayNumber: number): Day {
