@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  CopyCheck,
   Pencil,
   Plus,
   Umbrella,
@@ -22,7 +23,9 @@ import {
   resolveGoogleMapsUrl,
   sortStepsChronologically,
   swapBackupWithMust,
+  type HotelInfoPayload,
 } from '../utils/time';
+import { ApplyHotelModal } from './ApplyHotelModal';
 import { BufferBlock } from './BufferBlock';
 import { MoveStepDayModal } from './MoveStepDayModal';
 import { CategoryIcon, StepCard } from './StepCard';
@@ -35,6 +38,11 @@ interface ItineraryViewProps {
   onSelectDay: (dayNumber: number) => void;
   onUpdateDay: (dayNumber: number, updater: (day: Day) => Day) => void;
   onMoveStepToDay: (fromDayNumber: number, toDayNumber: number, step: Step) => void;
+  onApplyHotelToDays: (
+    targetDayNumbers: number[],
+    hotel: HotelInfoPayload,
+    toastMessage?: string
+  ) => void;
   onNotify?: (message: string) => void;
 }
 
@@ -44,6 +52,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   onSelectDay,
   onUpdateDay,
   onMoveStepToDay,
+  onApplyHotelToDays,
   onNotify,
 }) => {
   const { mobileTyping } = useMobileViewport();
@@ -59,6 +68,8 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   const [hotelNameDraft, setHotelNameDraft] = useState('');
   const [checkInOutDraft, setCheckInOutDraft] = useState('');
   const [hotelMapDraft, setHotelMapDraft] = useState('');
+  const [hotelAlsoApplyDays, setHotelAlsoApplyDays] = useState<number[]>([]);
+  const [applyHotelModalOpen, setApplyHotelModalOpen] = useState(false);
   const [newReminderText, setNewReminderText] = useState('');
 
   const [backupOpen, setBackupOpen] = useState(true);
@@ -98,19 +109,33 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
     setHotelNameDraft(currentDay.note.hotelName);
     setCheckInOutDraft(currentDay.note.checkInOut);
     setHotelMapDraft(currentDay.note.hotelMapUrl);
+    setHotelAlsoApplyDays([]);
     setEditingHotel(true);
   };
 
+  const toggleHotelAlsoApplyDay = (dayNum: number) => {
+    setHotelAlsoApplyDays((prev) =>
+      prev.includes(dayNum)
+        ? prev.filter((n) => n !== dayNum)
+        : [...prev, dayNum].sort((a, b) => a - b)
+    );
+  };
+
   const saveHotelInfo = () => {
-    onUpdateDay(currentDay.dayNumber, (d) => ({
-      ...d,
-      note: {
-        ...d.note,
-        hotelName: hotelNameDraft.trim(),
-        checkInOut: checkInOutDraft.trim(),
-        hotelMapUrl: hotelMapDraft.trim(),
-      },
-    }));
+    const payload: HotelInfoPayload = {
+      hotelName: hotelNameDraft.trim(),
+      checkInOut: checkInOutDraft.trim(),
+      hotelMapUrl: hotelMapDraft.trim(),
+    };
+    const extraDays = hotelAlsoApplyDays.filter((n) => n !== currentDay.dayNumber);
+    const allTargets = [currentDay.dayNumber, ...extraDays];
+    const toastMessage =
+      extraDays.length > 0 && payload.hotelName
+        ? `已儲存並將「${payload.hotelName}」套用至 ${extraDays.map((n) => `Day ${n}`).join('、')}`
+        : undefined;
+
+    onApplyHotelToDays(allTargets, payload, toastMessage);
+    setHotelAlsoApplyDays([]);
     setEditingHotel(false);
   };
 
@@ -226,6 +251,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                 onClick={() => {
                   setEditingSubtitle(false);
                   setEditingHotel(false);
+                  setHotelAlsoApplyDays([]);
                   onSelectDay(day.dayNumber);
                 }}
                 className={`shrink-0 px-3.5 py-1.5 border text-left transition-colors cursor-pointer num-tabular ${
@@ -362,18 +388,31 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                           </p>
                         )}
                       </div>
-                      <a
-                        href={resolveGoogleMapsUrl(
-                          currentDay.note.hotelName,
-                          currentDay.note.hotelMapUrl
+                      <div className="shrink-0 flex items-center gap-1.5">
+                        {trip.days.length > 1 && (
+                          <button
+                            type="button"
+                            id="btn-open-apply-hotel"
+                            onClick={() => setApplyHotelModalOpen(true)}
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] text-[11px] text-[#1A1A1A] cursor-pointer"
+                          >
+                            <CopyCheck className="w-3 h-3" strokeWidth={1.7} />
+                            套用其他天
+                          </button>
                         )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="shrink-0 inline-flex items-center gap-0.5 px-2 py-1 bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] text-[11px] text-[#1A1A1A]"
-                      >
-                        地圖
-                        <ArrowUpRight className="w-3 h-3" />
-                      </a>
+                        <a
+                          href={resolveGoogleMapsUrl(
+                            currentDay.note.hotelName,
+                            currentDay.note.hotelMapUrl
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-0.5 px-2 py-1 bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] text-[11px] text-[#1A1A1A]"
+                        >
+                          地圖
+                          <ArrowUpRight className="w-3 h-3" />
+                        </a>
+                      </div>
                     </div>
                   ) : (
                     <p className="text-[12px] text-[#A3A3A3]">
@@ -387,6 +426,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                         飯店名稱
                       </label>
                       <input
+                        id="input-hotel-name"
                         type="text"
                         enterKeyHint="done"
                         value={hotelNameDraft}
@@ -447,20 +487,107 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                       />
                     </div>
 
+                    {trip.days.length > 1 && (
+                      <div className="pt-2 border-t border-[#E2E2DF] space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#666666]">
+                            一併套用此住宿至其他天（選填）
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {trip.days.some(
+                              (d) =>
+                                d.dayNumber > currentDay.dayNumber &&
+                                d.dayNumber < trip.days.length
+                            ) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setHotelAlsoApplyDays(
+                                    trip.days
+                                      .filter(
+                                        (d) =>
+                                          d.dayNumber > currentDay.dayNumber &&
+                                          d.dayNumber < trip.days.length
+                                      )
+                                      .map((d) => d.dayNumber)
+                                  )
+                                }
+                                className="text-[11px] text-[#1A1A1A] underline cursor-pointer"
+                              >
+                                連住至前一晚
+                              </button>
+                            )}
+                            {hotelAlsoApplyDays.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => setHotelAlsoApplyDays([])}
+                                className="text-[11px] text-[#666666] underline cursor-pointer"
+                              >
+                                清除
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setHotelAlsoApplyDays(
+                                    trip.days
+                                      .filter((d) => d.dayNumber !== currentDay.dayNumber)
+                                      .map((d) => d.dayNumber)
+                                  )
+                                }
+                                className="text-[11px] text-[#666666] hover:text-[#1A1A1A] underline cursor-pointer"
+                              >
+                                全選
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {trip.days
+                            .filter((d) => d.dayNumber !== currentDay.dayNumber)
+                            .map((d) => {
+                              const checked = hotelAlsoApplyDays.includes(d.dayNumber);
+                              return (
+                                <button
+                                  key={d.dayNumber}
+                                  type="button"
+                                  id={`chip-inline-hotel-day-${d.dayNumber}`}
+                                  onClick={() => toggleHotelAlsoApplyDay(d.dayNumber)}
+                                  className={`px-2.5 py-1 text-[11.5px] border num-tabular cursor-pointer transition-colors ${
+                                    checked
+                                      ? 'bg-[#1A1A1A] border-[#1A1A1A] text-white font-medium'
+                                      : 'bg-white border-[#E2E2DF] text-[#1A1A1A] hover:border-[#1A1A1A]'
+                                  }`}
+                                >
+                                  {checked ? '✓ ' : ''}Day {d.dayNumber}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="flex justify-end gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => setEditingHotel(false)}
+                        onClick={() => {
+                          setHotelAlsoApplyDays([]);
+                          setEditingHotel(false);
+                        }}
                         className="px-3 py-1.5 border border-[#E2E2DF] bg-white text-[13px] text-[#666666] cursor-pointer"
                       >
                         取消
                       </button>
                       <button
                         type="button"
+                        id="btn-save-hotel-info"
                         onClick={saveHotelInfo}
-                        className="px-3.5 py-1.5 bg-[#1A1A1A] text-white text-[13px] font-medium cursor-pointer"
+                        className="px-3.5 py-1.5 bg-[#1A1A1A] text-white text-[13px] font-medium cursor-pointer num-tabular"
                       >
-                        儲存住宿
+                        {hotelAlsoApplyDays.length > 0
+                          ? `儲存並套用（共 ${hotelAlsoApplyDays.length + 1} 天）`
+                          : '儲存住宿'}
                       </button>
                     </div>
                   </div>
@@ -846,6 +973,31 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
           if (jumpToTargetDay) {
             onSelectDay(targetDayNumber);
           }
+        }}
+      />
+
+      {/* 將住宿地點套用至其他天彈窗 */}
+      <ApplyHotelModal
+        open={applyHotelModalOpen}
+        trip={trip}
+        sourceDayNumber={currentDay.dayNumber}
+        hotel={
+          currentDay.note.hotelName
+            ? {
+                hotelName: currentDay.note.hotelName,
+                checkInOut: currentDay.note.checkInOut,
+                hotelMapUrl: currentDay.note.hotelMapUrl,
+              }
+            : null
+        }
+        onClose={() => setApplyHotelModalOpen(false)}
+        onConfirmApply={(targetDayNumbers, hotel) => {
+          const dayListLabel = targetDayNumbers.map((n) => `Day ${n}`).join('、');
+          onApplyHotelToDays(
+            targetDayNumbers,
+            hotel,
+            `已將住宿「${hotel.hotelName}」套用至 ${dayListLabel}`
+          );
         }}
       />
 

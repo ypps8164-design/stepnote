@@ -241,6 +241,42 @@ export function moveStepToAnotherDay(
   });
 }
 
+export interface HotelInfoPayload {
+  hotelName: string;
+  checkInOut: string;
+  hotelMapUrl: string;
+}
+
+/**
+ * 將指定住宿資訊批次套用至多個目標天數（完整保留各天原有的行程與提醒清單）
+ */
+export function applyHotelToDays(
+  days: Day[],
+  targetDayNumbers: number[],
+  hotel: HotelInfoPayload
+): Day[] {
+  if (targetDayNumbers.length === 0) return days;
+  const targetSet = new Set(targetDayNumbers);
+  const cleaned: HotelInfoPayload = {
+    hotelName: hotel.hotelName.trim(),
+    checkInOut: hotel.checkInOut.trim(),
+    hotelMapUrl: hotel.hotelMapUrl.trim(),
+  };
+
+  return days.map((day) => {
+    if (!targetSet.has(day.dayNumber)) return day;
+    return {
+      ...day,
+      note: {
+        ...day.note,
+        hotelName: cleaned.hotelName,
+        checkInOut: cleaned.checkInOut,
+        hotelMapUrl: cleaned.hotelMapUrl,
+      },
+    };
+  });
+}
+
 /**
  * 建立空白天數資料
  */

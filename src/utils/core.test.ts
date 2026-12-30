@@ -3,6 +3,7 @@ import type { Step, Trip } from '../types/stepnote';
 import { matchDestinationFromText, parseJmaWeeklyForecast } from './japanWeather';
 import { calculateTripSettlement } from './settlement';
 import {
+  applyHotelToDays,
   getBufferConflict,
   getDefaultNextStartTime,
   moveMustStepWithCascade,
@@ -141,6 +142,73 @@ describe('StepNote 時間軸排序、互換順序與備案交換邏輯', () => {
     expect(moved.travelAfterMin).toBe(0);
     expect(moved.bufferAfterMin).toBe(0);
     expect(moved.travelMode).toBeUndefined();
+  });
+
+  it('將住宿地點批次套用至其他天時完整保留各天原有的提醒清單與行程，未勾選天數不受影響', () => {
+    const days = [
+      {
+        dayNumber: 1,
+        subtitle: 'Day 1',
+        note: {
+          hotelName: '淺草東武飯店',
+          checkInOut: '15:00 入住 / 11:00 退房',
+          hotelMapUrl: 'https://maps.google.com/?q=Asakusa+Tobu',
+          reminders: [{ id: 'r1', text: 'Visit Japan Web', done: false }],
+        },
+        steps: [makeStep({ id: 's1' })],
+      },
+      {
+        dayNumber: 2,
+        subtitle: 'Day 2',
+        note: {
+          hotelName: '',
+          checkInOut: '',
+          hotelMapUrl: '',
+          reminders: [{ id: 'r2', text: '預約壽喜燒', done: true }],
+        },
+        steps: [],
+      },
+      {
+        dayNumber: 3,
+        subtitle: 'Day 3',
+        note: {
+          hotelName: '舊銀座飯店',
+          checkInOut: '14:00 入住',
+          hotelMapUrl: '',
+          reminders: [],
+        },
+        steps: [],
+      },
+      {
+        dayNumber: 4,
+        subtitle: 'Day 4 回程',
+        note: {
+          hotelName: '',
+          checkInOut: '',
+          hotelMapUrl: '',
+          reminders: [{ id: 'r4', text: '提早到機場退稅', done: false }],
+        },
+        steps: [],
+      },
+    ];
+
+    const updated = applyHotelToDays(days, [2, 3], {
+      hotelName: '  淺草東武飯店  ',
+      checkInOut: '15:00 入住 / 11:00 退房',
+      hotelMapUrl: 'https://maps.google.com/?q=Asakusa+Tobu',
+    });
+
+    // Day 2 與 Day 3 已套用住宿，且 Day 2 原有提醒保留
+    expect(updated[1].note.hotelName).toBe('淺草東武飯店');
+    expect(updated[1].note.checkInOut).toBe('15:00 入住 / 11:00 退房');
+    expect(updated[1].note.hotelMapUrl).toBe('https://maps.google.com/?q=Asakusa+Tobu');
+    expect(updated[1].note.reminders).toEqual([{ id: 'r2', text: '預約壽喜燒', done: true }]);
+
+    expect(updated[2].note.hotelName).toBe('淺草東武飯店');
+
+    // Day 4 未勾選（回程日），維持空白不受影響
+    expect(updated[3].note.hotelName).toBe('');
+    expect(updated[3].note.reminders).toHaveLength(1);
   });
 });
 

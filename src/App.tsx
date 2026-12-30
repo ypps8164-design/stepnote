@@ -48,7 +48,12 @@ import {
   parseImportedJson,
   saveTripsToStorage,
 } from './utils/storage';
-import { generateId, moveStepToAnotherDay } from './utils/time';
+import {
+  applyHotelToDays,
+  generateId,
+  moveStepToAnotherDay,
+  type HotelInfoPayload,
+} from './utils/time';
 
 type ScreenStage = 'landing' | 'welcome' | 'app';
 type TripTab = 'itinerary' | 'ledger' | 'checklist';
@@ -501,6 +506,22 @@ export function App() {
     showToast(`已將「${step.title}」轉移至 Day ${toDayNumber}`);
   };
 
+  // 將住宿資訊批次套用至多個天數
+  const handleApplyHotelToDays = (
+    targetDayNumbers: number[],
+    hotel: HotelInfoPayload,
+    toastMessage?: string
+  ) => {
+    if (!activeTrip || targetDayNumbers.length === 0) return;
+    updateSingleTrip(activeTrip.id, (t) => ({
+      ...t,
+      days: applyHotelToDays(t.days, targetDayNumbers, hotel),
+    }));
+    if (toastMessage) {
+      showToast(toastMessage);
+    }
+  };
+
   // 清單分頁：雙向同步打勾某日便條提醒
   const handleToggleDayReminder = (dayNumber: number, reminderId: string) => {
     handleUpdateDay(dayNumber, (d) => ({
@@ -915,6 +936,7 @@ export function App() {
                   }
                   onUpdateDay={handleUpdateDay}
                   onMoveStepToDay={handleMoveStepToDay}
+                  onApplyHotelToDays={handleApplyHotelToDays}
                   onNotify={showToast}
                 />
               )}
