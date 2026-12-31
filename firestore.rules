@@ -14,7 +14,23 @@ rules_version = '2';
 //    - createdAtMs: int (required, immutable, > 0)
 //    - updatedAtMs: int (required, > 0)
 //    - updatedByUid: string (required, size 1..128)
-// 2. Collection trip_invites (ID: ^[A-Z0-9]{8,16}$) -> fields:
+// 2. Subcollection trips/{tripId}/journals (ID: ^[a-zA-Z0-9_-]{1,80}$) -> fields:
+//    - entryId: string (required, immutable, == doc ID, size 1..80)
+//    - tripId: string (required, immutable, == parent tripId, size 1..80)
+//    - authorUid: string (required, immutable, == request.auth.uid on create, size 1..128)
+//    - updatedByUid: string (required, == request.auth.uid on create/update, size 1..128)
+//    - dayNumber: int (required, 1..30)
+//    - time: string (required, "HH:mm", size == 5)
+//    - locationTitle: string (required, "" or place name, size 0..120)
+//    - stepId: string (required, "" or ^[a-zA-Z0-9_-]{1,80}$, size 0..80)
+//    - mood: string (required, enum: chill | surprise | yummy | moved | tired | rainy)
+//    - authorName: string (required, size 1..40)
+//    - content: string (required, size 0..3000)
+//    - photoFilter: string (required, enum: color | mono)
+//    - photos: list<string> (required, size 0..3, base64 data:image/(jpeg|webp|png) URLs each 20..185000 chars)
+//    - createdAtMs: int (required, immutable, > 0)
+//    - updatedAtMs: int (required, > 0)
+// 3. Collection trip_invites (ID: ^[A-Z0-9]{8,16}$) -> fields:
 //    - inviteCode: string (required, immutable, == doc ID, size 8..16)
 //    - tripId: string (required, immutable, size 1..80)
 //    - ownerId: string (required, immutable, == request.auth.uid on create, size 1..128)
@@ -32,6 +48,11 @@ rules_version = '2';
 //     (c) existing non-owner companion self-leaving memberUids (-1 exact set difference)
 //     (d) invited non-member companion self-joining memberUids (+1 exact set union) with caller-bound proof lastJoinProof == request.auth.uid + ":" + resource.data.inviteCode and active /trip_invites/{inviteCode}
 //   - delete: owner only (resource.data.ownerId == request.auth.uid)
+// - /trips/{tripId}/journals/{entryId}:
+//   - get, list: parent trip owner or member (isParentTripMember(tripId))
+//   - create: parent trip owner or member setting authorUid == request.auth.uid and updatedByUid == request.auth.uid
+//   - update: active parent trip member who is either entry author (resource.data.authorUid == request.auth.uid) or parent trip owner (entryId, tripId, authorUid, createdAtMs immutable; updatedByUid == request.auth.uid)
+//   - delete: active parent trip member who is either entry author or parent trip owner
 // - /trip_invites/{inviteCode}:
 //   - get: any authenticated user performing exact secret-code point lookup (no PII stored)
 //   - list: denied (false) to prevent invite code enumeration
@@ -138,6 +159,100 @@ service cloud.firestore {
         && data.updatedByUid.size() <= 128;
     }
 
+    function isValidPhotoItem(p) {
+      return p is string
+        && p.size() >= 20
+        && p.size() <= 185000
+        && p.matches('^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function isValidJournalPhotosList(photos) {
+      return photos is list
+        && photos.size() <= 3
+        && (photos.size() < 1 || isValidPhotoItem(photos[0]))
+        && (photos.size() < 2 || isValidPhotoItem(photos[1]))
+        && (photos.size() < 3 || isValidPhotoItem(photos[2]));
+    }
+
+    function isValidJournalDoc(data, tripId, entryId) {
+      return hasRequiredFields([
+          'entryId',
+          'tripId',
+          'authorUid',
+          'updatedByUid',
+          'dayNumber',
+          'time',
+          'locationTitle',
+          'stepId',
+          'mood',
+          'authorName',
+          'content',
+          'photoFilter',
+          'photos',
+          'createdAtMs',
+          'updatedAtMs'
+        ])
+        && hasOnlyAllowedFields([
+          'entryId',
+          'tripId',
+          'authorUid',
+          'updatedByUid',
+          'dayNumber',
+          'time',
+          'locationTitle',
+          'stepId',
+          'mood',
+          'authorName',
+          'content',
+          'photoFilter',
+          'photos',
+          'createdAtMs',
+          'updatedAtMs'
+        ])
+        && entryId.size() >= 1
+        && entryId.size() <= 80
+        && entryId.matches('^[a-zA-Z0-9_-]+$')
+        && tripId.size() >= 1
+        && tripId.size() <= 80
+        && tripId.matches('^[a-zA-Z0-9_-]+$')
+        && data.entryId is string
+        && data.entryId == entryId
+        && data.tripId is string
+        && data.tripId == tripId
+        && data.authorUid is string
+        && data.authorUid.size() >= 1
+        && data.authorUid.size() <= 128
+        && data.updatedByUid is string
+        && data.updatedByUid.size() >= 1
+        && data.updatedByUid.size() <= 128
+        && data.dayNumber is int
+        && data.dayNumber >= 1
+        && data.dayNumber <= 30
+        && data.time is string
+        && data.time.size() == 5
+        && data.time.matches('^[0-2][0-9]:[0-5][0-9]$')
+        && data.locationTitle is string
+        && data.locationTitle.size() <= 120
+        && data.stepId is string
+        && data.stepId.size() <= 80
+        && (data.stepId == '' || data.stepId.matches('^[a-zA-Z0-9_-]+$'))
+        && data.mood is string
+        && data.mood in ['chill', 'surprise', 'yummy', 'moved', 'tired', 'rainy']
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 40
+        && data.content is string
+        && data.content.size() <= 3000
+        && data.photoFilter is string
+        && data.photoFilter in ['color', 'mono']
+        && isValidJournalPhotosList(data.photos)
+        && (data.content.size() >= 1 || data.photos.size() >= 1)
+        && data.createdAtMs is int
+        && data.createdAtMs > 0
+        && data.updatedAtMs is int
+        && data.updatedAtMs > 0;
+    }
+
     function isValidTripInvite(data, codeId) {
       return hasRequiredFields([
           'inviteCode',
@@ -176,6 +291,21 @@ service cloud.firestore {
     function isTripMember(data) {
       return isAuthenticated()
         && (data.ownerId == request.auth.uid || request.auth.uid in data.memberUids);
+    }
+
+    function isParentTripMember(tripId) {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/trips/$(tripId))
+        && (
+          get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid
+          || request.auth.uid in get(/databases/$(database)/documents/trips/$(tripId)).data.memberUids
+        );
+    }
+
+    function isParentTripOwner(tripId) {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/trips/$(tripId))
+        && get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid;
     }
 
     function isOwnerTripUpdate(tripId) {
@@ -246,6 +376,24 @@ service cloud.firestore {
 
       allow delete: if isAuthenticated()
         && resource.data.ownerId == request.auth.uid;
+
+      match /journals/{entryId} {
+        allow get, list: if isParentTripMember(tripId);
+
+        allow create: if isParentTripMember(tripId)
+          && isValidJournalDoc(request.resource.data, tripId, entryId)
+          && request.resource.data.authorUid == request.auth.uid
+          && request.resource.data.updatedByUid == request.auth.uid;
+
+        allow update: if isParentTripMember(tripId)
+          && isValidJournalDoc(request.resource.data, tripId, entryId)
+          && areImmutableFieldsUnchanged(['entryId', 'tripId', 'authorUid', 'createdAtMs'])
+          && request.resource.data.updatedByUid == request.auth.uid
+          && (resource.data.authorUid == request.auth.uid || isParentTripOwner(tripId));
+
+        allow delete: if isParentTripMember(tripId)
+          && (resource.data.authorUid == request.auth.uid || isParentTripOwner(tripId));
+      }
     }
 
     match /trip_invites/{inviteCode} {

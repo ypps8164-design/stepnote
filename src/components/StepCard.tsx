@@ -3,6 +3,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   CalendarDays,
+  Feather,
   MapPin,
   Pencil,
   ShoppingBag,
@@ -22,6 +23,7 @@ interface StepCardProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
   onMoveDay?: () => void;
+  onWriteJournal?: () => void;
   onEdit: () => void;
 }
 
@@ -50,6 +52,7 @@ export const StepCard: React.FC<StepCardProps> = ({
   onMoveUp,
   onMoveDown,
   onMoveDay,
+  onWriteJournal,
   onEdit,
 }) => {
   const endTime = getStepEndTimeDisplay(step);
@@ -128,7 +131,7 @@ export const StepCard: React.FC<StepCardProps> = ({
             </a>
           </div>
 
-          {/* 排序、跨日轉移與編輯按鈕 */}
+          {/* 排序、寫手札、跨日轉移與編輯按鈕 */}
           <div className="flex items-center gap-1 ml-auto">
             <button
               type="button"
@@ -150,6 +153,19 @@ export const StepCard: React.FC<StepCardProps> = ({
             >
               <ArrowDown className="w-3.5 h-3.5" strokeWidth={1.6} />
             </button>
+            {onWriteJournal && (
+              <button
+                type="button"
+                id={`btn-write-journal-${step.id}`}
+                aria-label={`為 ${step.title} 寫心情手札`}
+                title="帶入此景點寫心情手札"
+                onClick={onWriteJournal}
+                className="inline-flex items-center gap-1 px-2 py-1 border border-[#E2E2DF] hover:border-[#1A1A1A] text-[11px] text-[#1A1A1A] cursor-pointer"
+              >
+                <Feather className="w-3 h-3" strokeWidth={1.6} />
+                手札
+              </button>
+            )}
             {onMoveDay && (
               <button
                 type="button"

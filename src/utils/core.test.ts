@@ -510,4 +510,122 @@ describe('多國目的地設定、匯率格式與 Open-Meteo 一週天氣解析'
   });
 });
 
+import {
+  loadJournalsForTripLocal,
+  migrateJournalsTripIdLocal,
+  normalizeJournalEntry,
+  saveJournalEntryLocal,
+  sortJournalEntries,
+} from './journalStorage';
+import { extractImportedJournalsFromJson, parseImportedJson } from './storage';
+
+describe('心情手札正規化、時間排序、離線儲存遷移與 JSON 備份還原', () => {
+  const sampleTinyJpeg =
+    'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+
+  it('能正規化心情手札欄位、過濾無效照片並依 Day 與時間先後排序', () => {
+    const e2 = normalizeJournalEntry(
+      {
+        id: 'j2',
+        dayNumber: 2,
+        time: '09:15',
+        locationTitle: '清澄庭園',
+        mood: 'chill',
+        content: '早晨微風很舒服',
+        photos: [sampleTinyJpeg, 'javascript:alert(1)'],
+      },
+      'trip_1'
+    );
+    const e1Late = normalizeJournalEntry(
+      {
+        id: 'j1_pm',
+        dayNumber: 1,
+        time: '18:30',
+        locationTitle: '淺草今半',
+        mood: 'yummy',
+        content: '壽喜燒入口即化',
+        photoFilter: 'mono',
+      },
+      'trip_1'
+    );
+    const e1Early = normalizeJournalEntry(
+      {
+        id: 'j1_am',
+        dayNumber: 1,
+        time: '10:00',
+        locationTitle: '雷門',
+        mood: 'surprise',
+        content: '一早人潮不多',
+      },
+      'trip_1'
+    );
+
+    expect(e2.photos).toEqual([sampleTinyJpeg]);
+    expect(e1Late.photoFilter).toBe('mono');
+
+    const sorted = sortJournalEntries([e2, e1Late, e1Early]);
+    expect(sorted.map((e) => e.id)).toEqual(['j1_am', 'j1_pm', 'j2']);
+  });
+
+  it('支援離線手札儲存、上傳雲端時 tripId 遷移，以及從匯出的 JSON 還原手札', async () => {
+    const entry = normalizeJournalEntry(
+      {
+        id: 'j_local_1',
+        tripId: 'local_trip_a',
+        dayNumber: 1,
+        time: '14:20',
+        locationTitle: '隅田川河畔',
+        mood: 'moved',
+        author: '我',
+        content: '陽光灑在河面上很美',
+        photos: [sampleTinyJpeg],
+      },
+      'local_trip_a'
+    );
+
+    await saveJournalEntryLocal(entry);
+    const loaded = await loadJournalsForTripLocal('local_trip_a');
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0].locationTitle).toBe('隅田川河畔');
+
+    const migrated = await migrateJournalsTripIdLocal('local_trip_a', 'ctrip_cloud_a');
+    expect(migrated).toHaveLength(1);
+    expect(migrated[0].tripId).toBe('ctrip_cloud_a');
+
+    const backupJson = JSON.stringify({
+      id: 'backup_trip_1',
+      title: '京都散步',
+      startDate: '2026-11-10',
+      daysCount: 2,
+      members: ['我', '小陳'],
+      currency: 'JPY',
+      baseCurrency: 'TWD',
+      exchangeRate: 0.21,
+      days: [],
+      standaloneExpenses: [],
+      exportedJournals: [
+        {
+          id: 'j_bak_1',
+          dayNumber: 1,
+          time: '16:00',
+          locationTitle: '鴨川',
+          mood: 'chill',
+          author: '小陳',
+          content: '坐在河邊喝咖啡',
+          photos: [sampleTinyJpeg],
+          photoFilter: 'color',
+        },
+      ],
+    });
+
+    const parsedTrips = parseImportedJson(backupJson);
+    const importedJournals = extractImportedJournalsFromJson(backupJson, parsedTrips);
+    expect(importedJournals).toHaveLength(1);
+    expect(importedJournals[0].tripId).toBe('backup_trip_1');
+    expect(importedJournals[0].locationTitle).toBe('鴨川');
+    expect(importedJournals[0].photos).toEqual([sampleTinyJpeg]);
+  });
+});
+
+
 

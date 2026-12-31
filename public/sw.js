@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stepnote-pwa-v10';
+const CACHE_NAME = 'stepnote-pwa-v11';
 
 const APP_SHELL_ASSETS = [
   '/',

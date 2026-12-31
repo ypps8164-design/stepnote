@@ -19,7 +19,21 @@ import {
   db,
   handleFirestoreError,
 } from '../firebase';
-import type { Trip } from '../types/stepnote';
+import type {
+  JournalEntry,
+  JournalMood,
+  JournalPhotoFilter,
+  Trip,
+} from '../types/stepnote';
+import {
+  isValidJournalMood,
+  isValidPhotoDataUrl,
+  MAX_JOURNAL_PHOTOS,
+  migrateJournalsTripIdLocal,
+  normalizeJournalEntry,
+  saveJournalEntriesBatchLocal,
+  sortJournalEntries,
+} from './journalStorage';
 import { normalizeTrip } from './storage';
 
 export interface CloudTripDoc {
@@ -188,6 +202,15 @@ export async function createCloudTripDocument(localTrip: Trip, uid: string): Pro
   const path = `trips/${cloudTripId}`;
   try {
     await setDoc(doc(db, 'trips', cloudTripId), docData);
+    // 若此手帳原本在離線狀態已寫過心情手札，一併遷移 tripId 並上傳至雲端子集合
+    const migratedJournals = await migrateJournalsTripIdLocal(localTrip.id, cloudTripId);
+    for (const j of migratedJournals) {
+      try {
+        await saveCloudJournalEntry(syncedTrip, { ...j, tripId: cloudTripId, authorUid: uid }, uid);
+      } catch {
+        // 單篇上傳失敗不阻斷主手帳建立
+      }
+    }
     return syncedTrip;
   } catch (err) {
     if (err instanceof Error && err.message.includes('Missing or insufficient permissions')) {
@@ -351,6 +374,7 @@ export async function removeOrLeaveCloudTrip(trip: Trip, uid: string): Promise<v
         // ignore invite cleanup error
       }
     }
+    await deleteAllCloudTripJournals(trip.id);
     const path = `trips/${trip.id}`;
     try {
       await deleteDoc(doc(db, 'trips', trip.id));
@@ -540,3 +564,214 @@ export async function joinTripWithInviteCode(
     );
   }
 }
+
+export interface CloudJournalDoc {
+  entryId: string;
+  tripId: string;
+  authorUid: string;
+  updatedByUid: string;
+  dayNumber: number;
+  time: string;
+  locationTitle: string;
+  stepId: string;
+  mood: JournalMood;
+  authorName: string;
+  content: string;
+  photoFilter: JournalPhotoFilter;
+  photos: string[];
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+function cloudDocToJournalEntry(data: CloudJournalDoc): JournalEntry {
+  return normalizeJournalEntry(
+    {
+      id: data.entryId,
+      tripId: data.tripId,
+      dayNumber: data.dayNumber,
+      time: data.time,
+      locationTitle: data.locationTitle,
+      stepId: data.stepId || undefined,
+      mood: data.mood,
+      author: data.authorName,
+      authorUid: data.authorUid,
+      content: data.content,
+      photos: data.photos,
+      photoFilter: data.photoFilter,
+      createdAt: new Date(data.createdAtMs).toISOString(),
+      updatedAt: new Date(data.updatedAtMs).toISOString(),
+    },
+    data.tripId
+  );
+}
+
+/**
+ * 新增或更新單篇心情手札至 Cloud Firestore `/trips/{tripId}/journals/{entryId}`
+ */
+export async function saveCloudJournalEntry(
+  trip: Trip,
+  entry: JournalEntry,
+  uid: string
+): Promise<JournalEntry> {
+  if (!trip.ownerId) return entry;
+
+  const safeEntryId = /^[a-zA-Z0-9_-]{1,80}$/.test(entry.id)
+    ? entry.id
+    : `jnl_${Date.now().toString(36)}_${randomChars(ID_ALPHABET, 8)}`;
+
+  const createdMs = toSafeIntMs(entry.createdAt);
+  const updatedMs = Math.max(createdMs, toSafeIntMs(entry.updatedAt), Math.trunc(Date.now()));
+  const authorUid = entry.authorUid || uid;
+  const safeDayNumber = Math.max(1, Math.min(30, Math.trunc(entry.dayNumber || 1)));
+  const safeTime = /^[0-2][0-9]:[0-5][0-9]$/.test(entry.time) ? entry.time : '12:00';
+  const safeLocation = (entry.locationTitle || '').trim().slice(0, 120);
+  const rawStepId = (entry.stepId || '').trim().slice(0, 80);
+  const safeStepId = /^[a-zA-Z0-9_-]{1,80}$/.test(rawStepId) ? rawStepId : '';
+  const safeMood: JournalMood = isValidJournalMood(entry.mood) ? entry.mood : 'chill';
+  const safeAuthorName = (entry.author || '我').trim().slice(0, 40) || '我';
+  const safeContent = (entry.content || '').trim().slice(0, 3000);
+  const safeFilter: JournalPhotoFilter = entry.photoFilter === 'mono' ? 'mono' : 'color';
+  const safePhotos = Array.isArray(entry.photos)
+    ? entry.photos.filter(isValidPhotoDataUrl).slice(0, MAX_JOURNAL_PHOTOS)
+    : [];
+
+  if (!safeContent && safePhotos.length === 0) {
+    throw new Error('心情手札請至少填寫文字或附上 1 張照片。');
+  }
+
+  const docData: CloudJournalDoc = {
+    entryId: safeEntryId,
+    tripId: trip.id,
+    authorUid,
+    updatedByUid: uid,
+    dayNumber: safeDayNumber,
+    time: safeTime,
+    locationTitle: safeLocation,
+    stepId: safeStepId,
+    mood: safeMood,
+    authorName: safeAuthorName,
+    content: safeContent,
+    photoFilter: safeFilter,
+    photos: safePhotos,
+    createdAtMs: createdMs,
+    updatedAtMs: updatedMs,
+  };
+
+  const path = `trips/${trip.id}/journals/${safeEntryId}`;
+  try {
+    await setDoc(doc(db, 'trips', trip.id, 'journals', safeEntryId), docData);
+    return cloudDocToJournalEntry(docData);
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('Missing or insufficient permissions')) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+    throw err;
+  }
+}
+
+/**
+ * 刪除雲端單篇心情手札
+ */
+export async function deleteCloudJournalEntry(
+  trip: Trip,
+  entryId: string
+): Promise<void> {
+  if (!trip.ownerId || !entryId) return;
+  const path = `trips/${trip.id}/journals/${entryId}`;
+  try {
+    await deleteDoc(doc(db, 'trips', trip.id, 'journals', entryId));
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('Missing or insufficient permissions')) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+    throw err;
+  }
+}
+
+/**
+ * 刪除指定手帳底下的所有雲端心情手札（用於清空重來或擁有者刪除手帳前）
+ */
+export async function deleteAllCloudTripJournals(
+  tripId: string,
+  callerUid?: string,
+  tripOwnerId?: string
+): Promise<void> {
+  if (!tripId) return;
+  try {
+    const snap = await getDocs(collection(db, 'trips', tripId, 'journals'));
+    for (const d of snap.docs) {
+      const data = d.data() as CloudJournalDoc;
+      const canDelete =
+        !callerUid ||
+        !tripOwnerId ||
+        callerUid === tripOwnerId ||
+        data.authorUid === callerUid;
+      if (canDelete) {
+        try {
+          await deleteDoc(doc(db, 'trips', tripId, 'journals', d.id));
+        } catch {
+          // ignore individual cleanup failure
+        }
+      }
+    }
+  } catch {
+    // ignore cleanup failure when offline
+  }
+}
+
+/**
+ * 訂閱單本雲端手帳的心情手札即時同步，並自動將本機尚未上傳的手札補傳至雲端
+ */
+export function subscribeCloudTripJournals(
+  trip: Trip,
+  uid: string,
+  getLocalEntries: () => Promise<JournalEntry[]>,
+  onJournalsSnapshot: (entries: JournalEntry[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const colRef = collection(db, 'trips', trip.id, 'journals');
+  let reconciledLocalOnce = false;
+
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const remoteEntries = snap.docs.map((d) =>
+        cloudDocToJournalEntry(d.data() as CloudJournalDoc)
+      );
+      const sorted = sortJournalEntries(remoteEntries);
+      void saveJournalEntriesBatchLocal(sorted);
+      onJournalsSnapshot(sorted);
+
+      if (!reconciledLocalOnce) {
+        reconciledLocalOnce = true;
+        const remoteIds = new Set(remoteEntries.map((r) => r.id));
+        void getLocalEntries().then(async (locals) => {
+          for (const localEntry of locals) {
+            if (!remoteIds.has(localEntry.id)) {
+              try {
+                await saveCloudJournalEntry(
+                  trip,
+                  { ...localEntry, tripId: trip.id, authorUid: uid },
+                  uid
+                );
+              } catch {
+                // ignore offline/transient upload errors
+              }
+            }
+          }
+        });
+      }
+    },
+    (err) => {
+      onError?.(err);
+      if (err instanceof Error && err.message.includes('Missing or insufficient permissions')) {
+        try {
+          handleFirestoreError(err, OperationType.LIST, `trips/${trip.id}/journals`);
+        } catch {
+          // logged structured error
+        }
+      }
+    }
+  );
+}
+

@@ -48,6 +48,7 @@ interface ItineraryViewProps {
     hotel: HotelInfoPayload,
     toastMessage?: string
   ) => void;
+  onWriteJournalFromStep?: (dayNumber: number, step: Step) => void;
   onNotify?: (message: string) => void;
 }
 
@@ -58,6 +59,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   onUpdateDay,
   onMoveStepToDay,
   onApplyHotelToDays,
+  onWriteJournalFromStep,
   onNotify,
 }) => {
   const { mobileTyping } = useMobileViewport();
@@ -754,6 +756,11 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                   onMoveUp={() => handleMoveMustStep(step.id, 'up')}
                   onMoveDown={() => handleMoveMustStep(step.id, 'down')}
                   onMoveDay={trip.days.length > 1 ? () => setMoveDayTargetStep(step) : undefined}
+                  onWriteJournal={
+                    onWriteJournalFromStep
+                      ? () => onWriteJournalFromStep(currentDay.dayNumber, step)
+                      : undefined
+                  }
                   onEdit={() => {
                     setEditingStep(step);
                     setDefaultModalStatus('must');

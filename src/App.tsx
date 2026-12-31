@@ -16,6 +16,11 @@ import { CloudSyncModal } from './components/CloudSyncModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { CreateTripModal } from './components/CreateTripModal';
 import { ItineraryView } from './components/ItineraryView';
+import {
+  JournalFormModal,
+  type JournalDraftPrefill,
+} from './components/JournalFormModal';
+import { JournalView } from './components/JournalView';
 import { LandingView } from './components/LandingView';
 import { LedgerView } from './components/LedgerView';
 import { PrintHandbook } from './components/PrintHandbook';
@@ -26,22 +31,42 @@ import {
   signInWithGooglePopup,
   signOutGoogle,
 } from './firebase';
-import type { Day, PackingItem, StandaloneExpense, Step, Trip } from './types/stepnote';
+import type {
+  Day,
+  JournalEntry,
+  PackingItem,
+  StandaloneExpense,
+  Step,
+  Trip,
+} from './types/stepnote';
 import {
   createCloudTripDocument,
+  deleteAllCloudTripJournals,
+  deleteCloudJournalEntry,
   disableTripCompanionInvite,
   enableTripCompanionInvite,
   joinTripWithInviteCode,
   reconcileLocalAndCloudTrips,
   removeOrLeaveCloudTrip,
+  saveCloudJournalEntry,
   saveCloudTripContent,
+  subscribeCloudTripJournals,
   subscribeUserCloudTrips,
 } from './utils/cloudSync';
+import {
+  deleteJournalEntryLocal,
+  deleteJournalsForTripLocal,
+  loadJournalsForTripLocal,
+  saveJournalEntriesBatchLocal,
+  saveJournalEntryLocal,
+  sortJournalEntries,
+} from './utils/journalStorage';
 import { useInlineInputStabilizer } from './utils/mobileViewport';
 import {
   clearSingleTripContent,
   duplicateTripObject,
   exportTripAsJsonFile,
+  extractImportedJournalsFromJson,
   hasSeenWelcome,
   loadTripsFromStorage,
   markWelcomeSeen,
@@ -56,7 +81,7 @@ import {
 } from './utils/time';
 
 type ScreenStage = 'landing' | 'welcome' | 'app';
-type TripTab = 'itinerary' | 'ledger' | 'checklist';
+type TripTab = 'itinerary' | 'ledger' | 'checklist' | 'journal';
 
 export function App() {
   useInlineInputStabilizer();
@@ -82,6 +107,14 @@ export function App() {
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
+  const [includeJournalsInPdf, setIncludeJournalsInPdf] = useState(true);
+
+  // 心情手札狀態（本機 IndexedDB ＋ 雲端子集合即時同步）
+  const [activeJournals, setActiveJournals] = useState<JournalEntry[]>([]);
+  const [journalFilterDay, setJournalFilterDay] = useState<number | 'all'>('all');
+  const [journalModalOpen, setJournalModalOpen] = useState(false);
+  const [editingJournal, setEditingJournal] = useState<JournalEntry | null>(null);
+  const [journalPrefill, setJournalPrefill] = useState<JournalDraftPrefill | null>(null);
 
   const [deleteTripTarget, setDeleteTripTarget] = useState<Trip | null>(null);
   const [clearTripConfirmOpen, setClearTripConfirmOpen] = useState(false);
@@ -176,8 +209,124 @@ export function App() {
   }, [toastMsg]);
 
   const activeTrip = trips.find((t) => t.id === activeTripId) || null;
+  const activeTripOwnerId = activeTrip?.ownerId;
+  const cloudUid = cloudUser?.uid;
 
   const showToast = (msg: string) => setToastMsg(msg);
+
+  // 載入當前開啟手帳的心情手札（本機 IndexedDB ＋ 雲端即時訂閱）
+  useEffect(() => {
+    let cancelled = false;
+    let unsubJournals: (() => void) | null = null;
+
+    if (!activeTrip) {
+      void Promise.resolve().then(() => {
+        if (!cancelled) setActiveJournals([]);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const targetTrip = activeTrip;
+    void loadJournalsForTripLocal(targetTrip.id).then((localEntries) => {
+      if (!cancelled) {
+        setActiveJournals(localEntries);
+      }
+    });
+
+    if (cloudUid && targetTrip.ownerId) {
+      unsubJournals = subscribeCloudTripJournals(
+        targetTrip,
+        cloudUid,
+        () => loadJournalsForTripLocal(targetTrip.id),
+        (remoteEntries) => {
+          if (!cancelled) {
+            setActiveJournals(remoteEntries);
+          }
+        }
+      );
+    }
+
+    return () => {
+      cancelled = true;
+      unsubJournals?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTrip?.id, activeTripOwnerId, cloudUid]);
+
+  const handleOpenCreateJournal = (defaultDay?: number) => {
+    if (!activeTrip) return;
+    const fallbackDay = defaultDay ?? (selectedDayMap[activeTrip.id] || 1);
+    setEditingJournal(null);
+    setJournalPrefill({ dayNumber: fallbackDay });
+    setJournalModalOpen(true);
+  };
+
+  const handleOpenEditJournal = (entry: JournalEntry) => {
+    setJournalPrefill(null);
+    setEditingJournal(entry);
+    setJournalModalOpen(true);
+  };
+
+  const handleWriteJournalFromStep = (dayNumber: number, step: Step) => {
+    setEditingJournal(null);
+    setJournalPrefill({
+      dayNumber,
+      time: step.startTime || '12:00',
+      locationTitle: step.title,
+      stepId: step.id,
+    });
+    setJournalModalOpen(true);
+  };
+
+  const handleSaveJournalEntry = (entry: JournalEntry) => {
+    if (!activeTrip) return;
+    const isUpdating = activeJournals.some((j) => j.id === entry.id);
+    const enriched: JournalEntry = {
+      ...entry,
+      tripId: activeTrip.id,
+      authorUid: entry.authorUid || cloudUser?.uid,
+    };
+
+    void saveJournalEntryLocal(enriched).then((savedLocal) => {
+      setActiveJournals((prev) => {
+        const exists = prev.some((j) => j.id === savedLocal.id);
+        const next = exists
+          ? prev.map((j) => (j.id === savedLocal.id ? savedLocal : j))
+          : [...prev, savedLocal];
+        return sortJournalEntries(next);
+      });
+    });
+
+    if (auth.currentUser && activeTrip.ownerId) {
+      void saveCloudJournalEntry(activeTrip, enriched, auth.currentUser.uid).catch((err) => {
+        console.error('同步心情手札至雲端失敗:', err);
+      });
+    }
+
+    showToast(
+      isUpdating
+        ? '已更新心情手札'
+        : enriched.locationTitle
+          ? `已將「${enriched.locationTitle}」收進心情手札`
+          : '已收錄至心情手札'
+    );
+  };
+
+  const handleDeleteJournalEntry = (entryId: string) => {
+    if (!activeTrip) return;
+    void deleteJournalEntryLocal(entryId);
+    setActiveJournals((prev) => prev.filter((j) => j.id !== entryId));
+
+    if (auth.currentUser && activeTrip.ownerId) {
+      void deleteCloudJournalEntry(activeTrip, entryId).catch((err) => {
+        console.error('刪除雲端心情手札失敗:', err);
+      });
+    }
+
+    showToast('已刪除該篇心情手札');
+  };
 
   const scheduleCloudSave = (updatedTrip: Trip) => {
     const user = auth.currentUser;
@@ -405,6 +554,10 @@ export function App() {
     }
     setDeleteTripTarget(null);
 
+    if (!isCompanionLeave) {
+      void deleteJournalsForTripLocal(target.id);
+    }
+
     if (auth.currentUser && target.ownerId) {
       void removeOrLeaveCloudTrip(target, auth.currentUser.uid).catch((err) => {
         console.error('移除雲端手帳失敗:', err);
@@ -414,7 +567,7 @@ export function App() {
     showToast(isCompanionLeave ? `已退出《${target.title}》共編` : `已刪除《${target.title}》`);
   };
 
-  // JSON 匯入與同 ID 防呆處理
+  // JSON 匯入與同 ID 防呆處理（含附帶的心情手札備份）
   const handleImportJsonText = (jsonText: string) => {
     try {
       const importedList = parseImportedJson(jsonText).map((item) => ({
@@ -423,6 +576,10 @@ export function App() {
         memberUids: undefined,
         inviteCode: undefined,
       }));
+      const importedJournals = extractImportedJournalsFromJson(jsonText, importedList);
+      if (importedJournals.length > 0) {
+        void saveJournalEntriesBatchLocal(importedJournals);
+      }
       const existingIds = new Set(trips.map((t) => t.id));
       const directAdds: Trip[] = [];
       const conflicts: Trip[] = [];
@@ -694,7 +851,7 @@ export function App() {
     return (
       <div className="min-h-dvh w-full bg-[#F0EFEA] print:bg-white">
         <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-xs border-b border-[#E2E2DF] print:hidden">
-          <div className="max-w-[760px] mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
+          <div className="max-w-[760px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               id="btn-close-print-preview"
@@ -705,24 +862,41 @@ export function App() {
               返回手帳
             </button>
 
-            <span className="font-serif-jp text-[13px] sm:text-[14px] font-semibold text-[#1A1A1A] truncate">
-              黑白手帳版 PDF 預覽
-            </span>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <label
+                htmlFor="checkbox-pdf-include-journals"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#E2E2DF] hover:border-[#1A1A1A] text-[12px] text-[#1A1A1A] cursor-pointer select-none num-tabular"
+              >
+                <input
+                  id="checkbox-pdf-include-journals"
+                  type="checkbox"
+                  checked={includeJournalsInPdf}
+                  onChange={(e) => setIncludeJournalsInPdf(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[#1A1A1A] cursor-pointer"
+                />
+                <span>包含心情手札（{activeJournals.length}）</span>
+              </label>
 
-            <button
-              type="button"
-              id="btn-trigger-print"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#1A1A1A] text-white text-[12px] font-medium hover:bg-[#333333] cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" strokeWidth={1.6} />
-              列印 ／ 另存 PDF
-            </button>
+              <button
+                type="button"
+                id="btn-trigger-print"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#1A1A1A] text-white text-[12px] font-medium hover:bg-[#333333] cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" strokeWidth={1.6} />
+                列印 ／ 另存 PDF
+              </button>
+            </div>
           </div>
         </header>
 
         <main className="px-3 sm:px-6 pb-12 print:p-0">
-          <PrintHandbook trip={activeTrip} previewMode={true} />
+          <PrintHandbook
+            trip={activeTrip}
+            journals={activeJournals}
+            includeJournals={includeJournalsInPdf}
+            previewMode={true}
+          />
         </main>
       </div>
     );
@@ -735,10 +909,16 @@ export function App() {
       deleteTripTarget.ownerId !== cloudUser.uid
   );
 
-  // 2. 隨身手帳比例（最大寬度 480px）：歡迎導覽扉頁 & 手帳書架 / 步履 / 帳頁 / 清單
+  // 2. 隨身手帳比例（最大寬度 480px）：歡迎導覽扉頁 & 手帳書架 / 步履 / 帳頁 / 清單 / 手札
   return (
     <>
-      {activeTrip && <PrintHandbook trip={activeTrip} />}
+      {activeTrip && (
+        <PrintHandbook
+          trip={activeTrip}
+          journals={activeJournals}
+          includeJournals={includeJournalsInPdf}
+        />
+      )}
 
       <div className="min-h-dvh w-full flex justify-center print:hidden">
         <div className="w-full max-w-[480px] min-h-dvh bg-[#FAF9F6] sm:border-x sm:border-[#E2E2DF] flex flex-col relative">
@@ -766,164 +946,179 @@ export function App() {
             />
           ) : (
             <>
-              {/* 手帳主頁共用頂部導覽列：[ 步履 | 帳頁 | 清單 ] ＋ 雲端共編鈕 ＋ ··· 更多選單 */}
-              <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-xs border-b border-[#E2E2DF] px-3 py-2.5 flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <button
-                    type="button"
-                    id="btn-back-bookshelf"
-                    onClick={() => setActiveTripId(null)}
-                    className="shrink-0 inline-flex items-center gap-0.5 px-2 py-1 rounded-md border border-[#E2E2DF] bg-white hover:border-[#1A1A1A] text-[12px] text-[#1A1A1A] cursor-pointer"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.6} />
-                    書架
-                  </button>
-                  <h1 className="font-serif-jp text-[14px] sm:text-[15px] font-semibold text-[#1A1A1A] truncate">
-                    {activeTrip.title}
-                  </h1>
+              {/* 手帳主頁共用頂部導覽列：上列 [ ← 書架 ＋ 完整標題 ＋ 雲端 ＋ ··· ]、下列四章節 [ 步履 | 帳頁 | 清單 | 手札 ] */}
+              <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-xs border-b border-[#E2E2DF] px-3.5 pt-2.5 pb-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      id="btn-back-bookshelf"
+                      onClick={() => setActiveTripId(null)}
+                      className="shrink-0 inline-flex items-center gap-0.5 px-2 py-1 rounded-md border border-[#E2E2DF] bg-white hover:border-[#1A1A1A] text-[12px] text-[#1A1A1A] cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      書架
+                    </button>
+                    <h1 className="font-serif-jp text-[15px] font-semibold text-[#1A1A1A] truncate">
+                      {activeTrip.title}
+                    </h1>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      id="btn-header-cloud-sync"
+                      title="跨裝置同步與旅伴共編邀請碼"
+                      aria-label="跨裝置同步與旅伴共編"
+                      onClick={() => handleOpenCloudSyncModal(activeTrip.id)}
+                      className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
+                        cloudUser
+                          ? 'bg-[#1A1A1A] border-[#1A1A1A] text-white'
+                          : 'bg-white border-[#E2E2DF] hover:border-[#1A1A1A] text-[#1A1A1A]'
+                      }`}
+                    >
+                      <Cloud className="w-4 h-4" strokeWidth={1.7} />
+                    </button>
+
+                    <div className="relative">
+                      <button
+                        type="button"
+                        id="btn-trip-more-menu"
+                        aria-label="更多手帳功能"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHeaderMenuOpen((o) => !o);
+                        }}
+                        className="p-1.5 rounded-md border border-[#E2E2DF] bg-white hover:border-[#1A1A1A] text-[#1A1A1A] cursor-pointer"
+                      >
+                        <MoreHorizontal className="w-4 h-4" strokeWidth={1.6} />
+                      </button>
+
+                      {headerMenuOpen && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute right-0 top-9 z-40 w-48 rounded-xl bg-white border border-[#1A1A1A] py-1.5 animate-fade-in"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              handleOpenCloudSyncModal(activeTrip.id);
+                            }}
+                            className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            同步與旅伴共編碼
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setSettingsModalOpen(true);
+                            }}
+                            className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                          >
+                            <Settings className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            旅程設定
+                          </button>
+
+                          <button
+                            type="button"
+                            id="btn-export-pdf"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setPrintPreviewOpen(true);
+                              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+                            }}
+                            className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            匯出 PDF 手冊
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              exportTripAsJsonFile(activeTrip, activeJournals);
+                              showToast('已匯出 JSON 旅程檔（含心情手札）');
+                            }}
+                            className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            匯出 JSON
+                          </button>
+
+                          <div className="my-1 border-t border-[#E2E2DF]" />
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setClearTripConfirmOpen(true);
+                            }}
+                            className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            清空重來
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <div className="flex rounded-md overflow-hidden border border-[#1A1A1A] bg-white">
-                    <button
-                      type="button"
-                      id="tab-mode-itinerary"
-                      onClick={() => setActiveTab('itinerary')}
-                      className={`px-2 py-1 text-[12px] border-r border-[#1A1A1A] transition-colors cursor-pointer ${
-                        activeTab === 'itinerary'
-                          ? 'bg-[#1A1A1A] text-white font-medium'
-                          : 'bg-white text-[#1A1A1A] hover:bg-[#FAF9F6]'
-                      }`}
-                    >
-                      步履
-                    </button>
-                    <button
-                      type="button"
-                      id="tab-mode-ledger"
-                      onClick={() => setActiveTab('ledger')}
-                      className={`px-2 py-1 text-[12px] border-r border-[#1A1A1A] transition-colors cursor-pointer ${
-                        activeTab === 'ledger'
-                          ? 'bg-[#1A1A1A] text-white font-medium'
-                          : 'bg-white text-[#1A1A1A] hover:bg-[#FAF9F6]'
-                      }`}
-                    >
-                      帳頁
-                    </button>
-                    <button
-                      type="button"
-                      id="tab-mode-checklist"
-                      onClick={() => setActiveTab('checklist')}
-                      className={`px-2 py-1 text-[12px] transition-colors cursor-pointer ${
-                        activeTab === 'checklist'
-                          ? 'bg-[#1A1A1A] text-white font-medium'
-                          : 'bg-white text-[#1A1A1A] hover:bg-[#FAF9F6]'
-                      }`}
-                    >
-                      清單
-                    </button>
-                  </div>
-
+                {/* 四章節切換列：[ 步履 | 帳頁 | 清單 | 手札 ] */}
+                <div className="grid grid-cols-4 rounded-md overflow-hidden border border-[#1A1A1A] bg-white">
                   <button
                     type="button"
-                    id="btn-header-cloud-sync"
-                    title="跨裝置同步與旅伴共編邀請碼"
-                    aria-label="跨裝置同步與旅伴共編"
-                    onClick={() => handleOpenCloudSyncModal(activeTrip.id)}
-                    className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
-                      cloudUser
-                        ? 'bg-[#1A1A1A] border-[#1A1A1A] text-white'
-                        : 'bg-white border-[#E2E2DF] hover:border-[#1A1A1A] text-[#1A1A1A]'
+                    id="tab-mode-itinerary"
+                    onClick={() => setActiveTab('itinerary')}
+                    className={`py-1.5 text-[12.5px] border-r border-[#1A1A1A] transition-colors cursor-pointer ${
+                      activeTab === 'itinerary'
+                        ? 'bg-[#1A1A1A] text-white font-medium'
+                        : 'bg-white text-[#1A1A1A] hover:bg-[#FAF9F6]'
                     }`}
                   >
-                    <Cloud className="w-4 h-4" strokeWidth={1.7} />
+                    步履
                   </button>
-
-                  <div className="relative">
-                    <button
-                      type="button"
-                      id="btn-trip-more-menu"
-                      aria-label="更多手帳功能"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setHeaderMenuOpen((o) => !o);
-                      }}
-                      className="p-1.5 rounded-md border border-[#E2E2DF] bg-white hover:border-[#1A1A1A] text-[#1A1A1A] cursor-pointer"
-                    >
-                      <MoreHorizontal className="w-4 h-4" strokeWidth={1.6} />
-                    </button>
-
-                    {headerMenuOpen && (
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="absolute right-0 top-9 z-40 w-48 rounded-xl bg-white border border-[#1A1A1A] py-1.5 animate-fade-in"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            handleOpenCloudSyncModal(activeTrip.id);
-                          }}
-                          className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
-                        >
-                          <Share2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          同步與旅伴共編碼
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setSettingsModalOpen(true);
-                          }}
-                          className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
-                        >
-                          <Settings className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          旅程設定
-                        </button>
-
-                        <button
-                          type="button"
-                          id="btn-export-pdf"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setPrintPreviewOpen(true);
-                            window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-                          }}
-                          className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          匯出 PDF 手冊
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            exportTripAsJsonFile(activeTrip);
-                            showToast('已匯出 JSON 旅程檔');
-                          }}
-                          className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          匯出 JSON
-                        </button>
-
-                        <div className="my-1 border-t border-[#E2E2DF]" />
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHeaderMenuOpen(false);
-                            setClearTripConfirmOpen(true);
-                          }}
-                          className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#FAF9F6] cursor-pointer"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          清空重來
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    id="tab-mode-ledger"
+                    onClick={() => setActiveTab('ledger')}
+                    className={`py-1.5 text-[12.5px] border-r border-[#1A1A1A] transition-colors cursor-pointer ${
+                      activeTab === 'ledger'
+                        ? 'bg-[#1A1A1A] text-white font-medium'
+                        : 'bg-white text-[#1A1A1A] hover:bg-[#FAF9F6]'
+                    }`}
+                  >
+                    帳頁
+                  </button>
+                  <button
+                    type="button"
+                    id="tab-mode-checklist"
+                    onClick={() => setActiveTab('checklist')}
+                    className={`py-1.5 text-[12.5px] border-r border-[#1A1A1A] transition-colors cursor-pointer ${
+                      activeTab === 'checklist'
+                        ? 'bg-[#1A1A1A] text-white font-medium'
+                        : 'bg-white text-[#1A1A1A] hover:bg-[#FAF9F6]'
+                    }`}
+                  >
+                    清單
+                  </button>
+                  <button
+                    type="button"
+                    id="tab-mode-journal"
+                    onClick={() => setActiveTab('journal')}
+                    className={`py-1.5 text-[12.5px] transition-colors cursor-pointer num-tabular ${
+                      activeTab === 'journal'
+                        ? 'bg-[#1A1A1A] text-white font-medium'
+                        : 'bg-white text-[#1A1A1A] hover:bg-[#FAF9F6]'
+                    }`}
+                  >
+                    手札{activeJournals.length > 0 ? ` (${activeJournals.length})` : ''}
+                  </button>
                 </div>
               </header>
 
@@ -937,6 +1132,7 @@ export function App() {
                   onUpdateDay={handleUpdateDay}
                   onMoveStepToDay={handleMoveStepToDay}
                   onApplyHotelToDays={handleApplyHotelToDays}
+                  onWriteJournalFromStep={handleWriteJournalFromStep}
                   onNotify={showToast}
                 />
               )}
@@ -962,6 +1158,33 @@ export function App() {
                   onUpdatePackingList={handleUpdatePackingList}
                 />
               )}
+
+              {activeTab === 'journal' && (
+                <JournalView
+                  trip={activeTrip}
+                  entries={activeJournals}
+                  currentUserUid={cloudUser?.uid}
+                  filterDayNumber={journalFilterDay}
+                  onSelectFilterDay={setJournalFilterDay}
+                  onOpenCreate={handleOpenCreateJournal}
+                  onOpenEdit={handleOpenEditJournal}
+                />
+              )}
+
+              <JournalFormModal
+                open={journalModalOpen}
+                trip={activeTrip}
+                defaultDayNumber={selectedDayNumber}
+                initialEntry={editingJournal}
+                prefill={journalPrefill}
+                onClose={() => {
+                  setJournalModalOpen(false);
+                  setEditingJournal(null);
+                  setJournalPrefill(null);
+                }}
+                onSave={handleSaveJournalEntry}
+                onDelete={handleDeleteJournalEntry}
+              />
 
               <TripSettingsModal
                 open={settingsModalOpen}
@@ -1011,7 +1234,7 @@ export function App() {
               deleteTripTarget
                 ? isDeletingSharedAsCompanion
                   ? `退出後，《${deleteTripTarget.title}》將從你的書架移除，但不會刪除擁有者與其他旅伴的資料。`
-                  : `即將永久刪除《${deleteTripTarget.title}》的所有行程與分帳紀錄。建議刪除前可先匯出 JSON 備份。`
+                  : `即將永久刪除《${deleteTripTarget.title}》的所有行程、分帳與心情手札紀錄。建議刪除前可先匯出 JSON 備份。`
                 : ''
             }
             confirmLabel={isDeletingSharedAsCompanion ? '確認退出共編' : '確認刪除'}
@@ -1026,7 +1249,7 @@ export function App() {
             title="確認清空重來？"
             description={
               activeTrip
-                ? `將清空《${activeTrip.title}》內的所有每日行程、住宿便條與花費紀錄，並重置打包清單，但保留旅程日期、旅伴與匯率設定。此操作無法復原。`
+                ? `將清空《${activeTrip.title}》內的所有每日行程、住宿便條、花費紀錄與心情手札，並重置打包清單，但保留旅程日期、旅伴與匯率設定。此操作無法復原。`
                 : ''
             }
             confirmLabel="確認清空內容"
@@ -1034,6 +1257,15 @@ export function App() {
             onConfirm={() => {
               if (activeTrip) {
                 updateSingleTrip(activeTrip.id, (t) => clearSingleTripContent(t));
+                void deleteJournalsForTripLocal(activeTrip.id);
+                setActiveJournals([]);
+                if (auth.currentUser && activeTrip.ownerId) {
+                  void deleteAllCloudTripJournals(
+                    activeTrip.id,
+                    auth.currentUser.uid,
+                    activeTrip.ownerId
+                  );
+                }
                 setClearTripConfirmOpen(false);
                 showToast('已清空本冊內容');
               }

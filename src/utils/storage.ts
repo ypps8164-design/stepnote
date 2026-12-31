@@ -3,10 +3,12 @@ import { createSampleTrip } from '../data/sampleTrip';
 import {
   DEFAULT_PACKING_ITEMS,
   type Day,
+  type JournalEntry,
   type PackingItem,
   type Step,
   type Trip,
 } from '../types/stepnote';
+import { normalizeJournalEntry } from './journalStorage';
 import { createEmptyDay, generateId, sortStepsChronologically } from './time';
 
 export const STORAGE_KEY = 'stepnote_trips';
@@ -235,9 +237,9 @@ export function clearSingleTripContent(trip: Trip): Trip {
 }
 
 /**
- * 匯出單本手帳 JSON 檔案：StepNote_{旅程名稱}_{YYYYMMDD}.json
+ * 匯出單本手帳 JSON 檔案：StepNote_{旅程名稱}_{YYYYMMDD}.json（含心情手札與壓縮照片備份）
  */
-export function exportTripAsJsonFile(trip: Trip): void {
+export function exportTripAsJsonFile(trip: Trip, journals?: JournalEntry[]): void {
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
@@ -245,7 +247,9 @@ export function exportTripAsJsonFile(trip: Trip): void {
   const safeTitle = trip.title.replace(/[\\/:*?"<>|\s]+/g, '_') || 'Trip';
   const filename = `StepNote_${safeTitle}_${y}${m}${d}.json`;
 
-  const jsonContent = JSON.stringify(trip, null, 2);
+  const payload =
+    journals && journals.length > 0 ? { ...trip, exportedJournals: journals } : trip;
+  const jsonContent = JSON.stringify(payload, null, 2);
   const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
 
@@ -292,4 +296,45 @@ export function parseImportedJson(jsonText: string): Trip[] {
   }
 
   return results;
+}
+
+/**
+ * 從匯入的 JSON 字串中提取附帶的心情手札（exportedJournals），對應回匯入後的 trip.id
+ */
+export function extractImportedJournalsFromJson(
+  jsonText: string,
+  importedTrips: Trip[]
+): JournalEntry[] {
+  try {
+    const parsed = JSON.parse(jsonText) as unknown;
+    const rawList: unknown[] = Array.isArray(parsed)
+      ? parsed
+      : parsed &&
+          typeof parsed === 'object' &&
+          Array.isArray((parsed as { stepnote_trips?: unknown[] }).stepnote_trips)
+        ? (parsed as { stepnote_trips: unknown[] }).stepnote_trips
+        : [parsed];
+
+    const extracted: JournalEntry[] = [];
+    rawList.forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return;
+      const targetTrip = importedTrips[idx];
+      if (!targetTrip) return;
+      const rawJournals = (item as { exportedJournals?: unknown[] }).exportedJournals;
+      if (!Array.isArray(rawJournals)) return;
+      for (const j of rawJournals) {
+        if (j && typeof j === 'object') {
+          extracted.push(
+            normalizeJournalEntry(
+              { ...(j as Partial<JournalEntry>), tripId: targetTrip.id },
+              targetTrip.id
+            )
+          );
+        }
+      }
+    });
+    return extracted;
+  } catch {
+    return [];
+  }
 }

@@ -1,5 +1,10 @@
 import React, { useMemo } from 'react';
-import { STEP_CATEGORY_META, type Trip } from '../types/stepnote';
+import {
+  JOURNAL_MOOD_META,
+  STEP_CATEGORY_META,
+  type JournalEntry,
+  type Trip,
+} from '../types/stepnote';
 import { calculateTripSettlement, formatMoney } from '../utils/settlement';
 import {
   formatTripDateRange,
@@ -10,6 +15,8 @@ import {
 
 interface PrintHandbookProps {
   trip: Trip;
+  journals?: JournalEntry[];
+  includeJournals?: boolean;
   previewMode?: boolean;
 }
 
@@ -20,6 +27,8 @@ interface PrintHandbookProps {
  */
 export const PrintHandbook: React.FC<PrintHandbookProps> = ({
   trip,
+  journals = [],
+  includeJournals = true,
   previewMode = false,
 }) => {
   const settlement = useMemo(() => calculateTripSettlement(trip), [trip]);
@@ -407,6 +416,96 @@ export const PrintHandbook: React.FC<PrintHandbookProps> = ({
           </div>
         )}
       </section>
+
+      {/* 四、旅途心情手札與拍立得影像紀念（可於頂部開關是否輸出） */}
+      {includeJournals && journals.length > 0 && (
+        <section id="print-handbook-journals" className="mt-8 pt-4">
+          <div className="flex items-baseline justify-between border-b-2 border-[#1A1A1A] pb-2 mb-4 print-avoid-break">
+            <h2 className="font-serif-jp text-[20px] font-bold text-[#1A1A1A]">
+              旅途心情手札與影像紀念
+            </h2>
+            <span className="text-[11px] text-[#666666] num-tabular">
+              共 {journals.length} 篇手札
+            </span>
+          </div>
+
+          <div className="space-y-4">
+            {journals.map((entry) => {
+              const moodMeta = JOURNAL_MOOD_META[entry.mood] || JOURNAL_MOOD_META.chill;
+              const isMono = entry.photoFilter === 'mono';
+
+              return (
+                <article
+                  key={entry.id}
+                  className="border border-[#1A1A1A] bg-white p-4 space-y-2.5 print-avoid-break"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-[#E2E2DF] pb-2">
+                    <div className="flex flex-wrap items-baseline gap-2 text-[12px] num-tabular">
+                      <span className="px-2 py-0.5 bg-[#1A1A1A] text-white text-[10.5px] font-semibold">
+                        Day {entry.dayNumber}
+                      </span>
+                      <span className="font-semibold text-[#1A1A1A]">
+                        {getDayDateLabel(trip.startDate, entry.dayNumber)} · {entry.time}
+                      </span>
+                      {entry.locationTitle && (
+                        <span className="font-serif-jp text-[13.5px] font-bold text-[#1A1A1A]">
+                          {entry.locationTitle}
+                        </span>
+                      )}
+                      {trip.members.length > 1 && (
+                        <span className="text-[11px] text-[#666666]">（{entry.author} 記）</span>
+                      )}
+                    </div>
+
+                    <span className="shrink-0 px-2 py-0.5 border border-[#1A1A1A] bg-[#FAF9F6] font-serif-jp text-[10.5px] font-semibold text-[#1A1A1A]">
+                      {moodMeta.stamp}
+                    </span>
+                  </div>
+
+                  {entry.photos.length > 0 && (
+                    <div
+                      className={`grid gap-2.5 ${
+                        entry.photos.length === 1
+                          ? 'grid-cols-1 max-w-[360px]'
+                          : entry.photos.length === 2
+                            ? 'grid-cols-2'
+                            : 'grid-cols-3'
+                      }`}
+                    >
+                      {entry.photos.map((src, idx) => (
+                        <div
+                          key={idx}
+                          className="p-1.5 pb-2.5 bg-[#FAF9F6] border border-[#E2E2DF]"
+                        >
+                          <div
+                            className={`w-full overflow-hidden bg-white ${
+                              entry.photos.length === 1 ? 'aspect-[4/3]' : 'aspect-square'
+                            }`}
+                          >
+                            <img
+                              src={src}
+                              alt={entry.locationTitle || '手札照片'}
+                              className={`w-full h-full object-cover ${
+                                isMono ? 'grayscale contrast-110' : ''
+                              }`}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {entry.content && (
+                    <p className="text-[13px] text-[#1A1A1A] leading-[1.85] whitespace-pre-wrap font-serif-jp">
+                      {entry.content}
+                    </p>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

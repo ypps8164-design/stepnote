@@ -141,3 +141,46 @@ export const STEP_CATEGORY_META: Record<StepCategory, { label: string }> = {
   transit: { label: '交通' },
   shop: { label: '購物' },
 };
+
+export type JournalMood = 'chill' | 'surprise' | 'yummy' | 'moved' | 'tired' | 'rainy';
+
+export type JournalPhotoFilter = 'color' | 'mono';
+
+export interface JournalEntry {
+  id: string;
+  tripId: string;
+  dayNumber: number;
+  time: string; // "HH:mm"
+  locationTitle: string;
+  stepId?: string;
+  mood: JournalMood;
+  author: string;
+  authorUid?: string; // 雲端同步建立者 UID
+  content: string;
+  photos: string[]; // 0 ~ 3 張壓縮後 Data URL
+  photoFilter: JournalPhotoFilter;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const JOURNAL_MOODS: JournalMood[] = [
+  'chill',
+  'surprise',
+  'yummy',
+  'moved',
+  'tired',
+  'rainy',
+];
+
+export const JOURNAL_MOOD_META: Record<
+  JournalMood,
+  { label: string; stamp: string; desc: string }
+> = {
+  chill: { label: '愜意', stamp: '印・愜意', desc: '慢步調的舒服時光' },
+  surprise: { label: '驚喜', stamp: '印・驚喜', desc: '意料之外的小發現' },
+  yummy: { label: '美味', stamp: '印・美味', desc: '令人難忘的一餐' },
+  moved: { label: '感動', stamp: '印・感動', desc: '想一直記住的風景' },
+  tired: { label: '微累', stamp: '印・微累', desc: '走了好多路的充實' },
+  rainy: { label: '雨天浪漫', stamp: '印・雨景', desc: '雨中散步的獨特氣氛' },
+};
+
