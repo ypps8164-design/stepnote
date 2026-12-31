@@ -27,22 +27,61 @@ function decodePlaceText(raw: string): string {
   }
 }
 
+function cleanCandidateTitle(raw: string): string {
+  const text = raw.trim();
+  if (!text || text.startsWith('@') || COORD_ONLY_REGEX.test(text)) return '';
+  // 處理 "?q=35.6585,139.7454 (東京鐵塔)" 座標附括號店名格式
+  const coordLabelMatch = text.match(/^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*\(([^)]+)\)$/);
+  if (coordLabelMatch && coordLabelMatch[1]) {
+    return coordLabelMatch[1].trim();
+  }
+  return text;
+}
+
+function extractPrefixShareTitle(rawTrimmed: string, urlIndex: number): string {
+  if (urlIndex <= 0) return '';
+  const beforeUrl = rawTrimmed.slice(0, urlIndex).trim();
+  if (!beforeUrl) return '';
+  const firstLine = beforeUrl
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find(Boolean);
+  if (!firstLine) return '';
+  // Google Maps App 分享文字常見格式：「淺草寺 · 東京都台東區...」或「淺草寺 - Google 地圖」
+  const cleaned = firstLine
+    .split(/\s*[·｜|]\s*/)[0]
+    .replace(/\s*-\s*Google\s*(?:地圖|Maps).*$/i, '')
+    .replace(/^[「『"']+|[」』"']+$/g, '')
+    .trim();
+  if (
+    !cleaned ||
+    /^https?:\/\//i.test(cleaned) ||
+    /^Google\s*(?:地圖|Maps|マップ)?$/i.test(cleaned) ||
+    COORD_ONLY_REGEX.test(cleaned)
+  ) {
+    return '';
+  }
+  return cleaned;
+}
+
 /**
- * 解析使用者貼上的 Google Maps 網址：
+ * 解析使用者貼上的 Google Maps 網址或 Google Maps App 分享文字：
  * - 完整網址（含 /place/店名/、/search/店名 或 ?q=店名 / ?query=店名）：自動抽出店名與導航網址
- * - 短網址（如 maps.app.goo.gl/... 或 goo.gl/maps/...）：保留導航網址並回傳 kind: 'short'
+ * - App 分享文字（如「店名\nhttps://maps.app.goo.gl/...」）：直接抽出前方店名與導航網址
+ * - 純短網址（如 maps.app.goo.gl/... 或 goo.gl/maps/...）：回傳 kind: 'short' 供後端自動展開抓店名
  */
 export function parseGoogleMapsUrlInput(rawInput: string): MapsParseResult {
   const trimmed = rawInput.trim();
   if (!trimmed) return { kind: 'empty' };
 
-  // 若使用者從 Google Maps App「分享」貼上「店名\nhttps://maps.app.goo.gl/...」也能智慧提取
   const urlMatch = trimmed.match(/https?:\/\/[^\s]+/i);
-  if (!urlMatch) {
+  if (!urlMatch || urlMatch.index === undefined) {
     return { kind: 'invalid' };
   }
 
   const extractedUrl = urlMatch[0];
+  const prefixTitle = extractPrefixShareTitle(trimmed, urlMatch.index);
+
   let parsedUrl: URL;
   try {
     parsedUrl = new URL(extractedUrl);
@@ -57,6 +96,13 @@ export function parseGoogleMapsUrlInput(rawInput: string): MapsParseResult {
     (h) => host === h || host.endsWith(`.${h}`)
   );
   if (isShortHost) {
+    if (prefixTitle) {
+      return {
+        kind: 'parsed',
+        title: prefixTitle,
+        mapUrl: extractedUrl,
+      };
+    }
     return {
       kind: 'short',
       mapUrl: extractedUrl,
@@ -69,7 +115,9 @@ export function parseGoogleMapsUrlInput(rawInput: string): MapsParseResult {
     (parsedUrl.pathname.includes('/maps') ||
       host.startsWith('maps.google.') ||
       parsedUrl.searchParams.has('q') ||
-      parsedUrl.searchParams.has('query'));
+      parsedUrl.searchParams.has('query') ||
+      parsedUrl.searchParams.has('cid') ||
+      parsedUrl.searchParams.has('ftid'));
 
   if (!isGoogleMaps) {
     return {
@@ -81,8 +129,8 @@ export function parseGoogleMapsUrlInput(rawInput: string): MapsParseResult {
   // 2a. 解析 /maps/place/{店名}/... 或 /place/{店名}/...
   const placeMatch = parsedUrl.pathname.match(/\/place\/([^/]+)/i);
   if (placeMatch && placeMatch[1]) {
-    const candidate = decodePlaceText(placeMatch[1]);
-    if (candidate && !candidate.startsWith('@') && !COORD_ONLY_REGEX.test(candidate)) {
+    const candidate = cleanCandidateTitle(decodePlaceText(placeMatch[1]));
+    if (candidate) {
       return {
         kind: 'parsed',
         title: candidate,
@@ -94,28 +142,10 @@ export function parseGoogleMapsUrlInput(rawInput: string): MapsParseResult {
   // 2b. 解析 /maps/search/{查詢詞}/...
   const searchMatch = parsedUrl.pathname.match(/\/maps\/search\/([^/]+)/i);
   if (searchMatch && searchMatch[1]) {
-    const candidate = decodePlaceText(searchMatch[1]);
-    if (
-      candidate &&
-      candidate.toLowerCase() !== 'api=1' &&
-      !candidate.startsWith('@') &&
-      !COORD_ONLY_REGEX.test(candidate)
-    ) {
-      return {
-        kind: 'parsed',
-        title: candidate,
-        mapUrl: extractedUrl,
-      };
-    }
-  }
-
-  // 2c. 解析 Query 參數 (?q=店名, ?query=店名, ?destination=店名, ?daddr=店名)
-  const queryKeys = ['q', 'query', 'destination', 'daddr'];
-  for (const key of queryKeys) {
-    const val = parsedUrl.searchParams.get(key);
-    if (val) {
-      const candidate = val.trim();
-      if (candidate && !COORD_ONLY_REGEX.test(candidate)) {
+    const decoded = decodePlaceText(searchMatch[1]);
+    if (decoded.toLowerCase() !== 'api=1') {
+      const candidate = cleanCandidateTitle(decoded);
+      if (candidate) {
         return {
           kind: 'parsed',
           title: candidate,
@@ -125,10 +155,90 @@ export function parseGoogleMapsUrlInput(rawInput: string): MapsParseResult {
     }
   }
 
+  // 2c. 解析 Query 參數 (?q=店名, ?query=店名, ?destination=店名, ?daddr=店名)
+  const queryKeys = ['q', 'query', 'destination', 'daddr'];
+  for (const key of queryKeys) {
+    const val = parsedUrl.searchParams.get(key);
+    if (val) {
+      const candidate = cleanCandidateTitle(val);
+      if (candidate) {
+        return {
+          kind: 'parsed',
+          title: candidate,
+          mapUrl: extractedUrl,
+        };
+      }
+    }
+  }
+
+  if (prefixTitle) {
+    return {
+      kind: 'parsed',
+      title: prefixTitle,
+      mapUrl: extractedUrl,
+    };
+  }
+
   return {
     kind: 'url_only',
     mapUrl: extractedUrl,
   };
+}
+
+const RESOLVABLE_GOOGLE_HOST_REGEX =
+  /^(?:maps\.app\.goo\.gl|goo\.gl|g\.co|(?:www\.|maps\.)?google\.(?:com|co\.jp|com\.tw|co\.kr|co\.th|com\.vn|com\.hk))$/i;
+
+export function canRemoteResolveGoogleMapsUrl(mapUrl: string): boolean {
+  try {
+    const u = new URL(mapUrl);
+    return u.protocol === 'https:' && RESOLVABLE_GOOGLE_HOST_REGEX.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+const remoteResolveCache = new Map<string, { title: string | null; resolvedUrl: string }>();
+
+/**
+ * 透過同源 `/api/resolve-map-url` 展開 Google Maps 短網址（maps.app.goo.gl / goo.gl）或 CID 連結並取得地點名稱
+ */
+export async function resolveRemoteGoogleMapsUrl(
+  mapUrl: string
+): Promise<{ title: string | null; resolvedUrl: string }> {
+  const cached = remoteResolveCache.get(mapUrl);
+  if (cached) return cached;
+
+  if (!canRemoteResolveGoogleMapsUrl(mapUrl)) {
+    return { title: null, resolvedUrl: mapUrl };
+  }
+
+  try {
+    const res = await fetch(`/api/resolve-map-url?url=${encodeURIComponent(mapUrl)}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(6500),
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      const data = (await res.json()) as {
+        ok?: boolean;
+        title?: string | null;
+        resolvedUrl?: string;
+      };
+      const result = {
+        title: typeof data.title === 'string' && data.title.trim() ? data.title.trim() : null,
+        resolvedUrl:
+          typeof data.resolvedUrl === 'string' && data.resolvedUrl.trim()
+            ? data.resolvedUrl.trim()
+            : mapUrl,
+      };
+      remoteResolveCache.set(mapUrl, result);
+      return result;
+    }
+  } catch {
+    // 離線或逾時時安全退回原網址
+  }
+
+  return { title: null, resolvedUrl: mapUrl };
 }
 
 function extractCoordinateFromText(text: string): string | null {

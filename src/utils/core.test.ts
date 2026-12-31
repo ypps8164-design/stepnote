@@ -270,7 +270,11 @@ describe('StepNote Net Balance 最小轉帳分帳演算法', () => {
   });
 });
 
-import { buildDailyGoogleMapsDirUrl, parseGoogleMapsUrlInput } from './maps';
+import {
+  buildDailyGoogleMapsDirUrl,
+  canRemoteResolveGoogleMapsUrl,
+  parseGoogleMapsUrlInput,
+} from './maps';
 
 describe('StepNote Google Maps 連結解析與多點路線', () => {
   it('能解析標準 /place/ 網址與 ?q= 網址並還原編碼店名', () => {
@@ -289,15 +293,34 @@ describe('StepNote Google Maps 連結解析與多點路線', () => {
     if (parsedQuery.kind === 'parsed') {
       expect(parsedQuery.title).toBe('藍瓶咖啡');
     }
+
+    const coordLabelUrl = 'https://maps.google.com/?q=35.6585805,139.7454329+(%E6%9D%B1%E4%BA%AC%E9%90%B5%E5%A1%94)';
+    const parsedCoordLabel = parseGoogleMapsUrlInput(coordLabelUrl);
+    expect(parsedCoordLabel).toEqual({
+      kind: 'parsed',
+      title: '東京鐵塔',
+      mapUrl: coordLabelUrl,
+    });
   });
 
-  it('能辨識 maps.app.goo.gl 與 goo.gl/maps 短網址並回傳 short 狀態', () => {
+  it('能辨識 maps.app.goo.gl 短網址、App 多行分享文字與允許遠端展開的白名單網域', () => {
     const shortUrl = 'https://maps.app.goo.gl/AbCdEf12345';
     const parsed = parseGoogleMapsUrlInput(shortUrl);
     expect(parsed).toEqual({
       kind: 'short',
       mapUrl: shortUrl,
     });
+
+    const appShareText = '淺草寺 · 〒111-0032 東京都台東区浅草2-3-1\n★★★★☆ · 佛寺\nhttps://maps.app.goo.gl/AbCdEf12345';
+    expect(parseGoogleMapsUrlInput(appShareText)).toEqual({
+      kind: 'parsed',
+      title: '淺草寺',
+      mapUrl: shortUrl,
+    });
+
+    expect(canRemoteResolveGoogleMapsUrl(shortUrl)).toBe(true);
+    expect(canRemoteResolveGoogleMapsUrl('https://www.google.com/maps?cid=12345')).toBe(true);
+    expect(canRemoteResolveGoogleMapsUrl('https://evil.example.com/maps')).toBe(false);
   });
 
   it('當日必去少於 2 站時攔截，達 2 站以上依時間排序輸出 /maps/dir/ 多點路線（忽略備案）', () => {

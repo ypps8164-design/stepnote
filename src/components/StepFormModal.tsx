@@ -5,6 +5,7 @@ import {
   ChevronUp,
   ClipboardPaste,
   Link2,
+  Loader2,
   Minus,
   Plus,
   Trash2,
@@ -18,7 +19,11 @@ import {
   type StepStatus,
   type Trip,
 } from '../types/stepnote';
-import { parseGoogleMapsUrlInput } from '../utils/maps';
+import {
+  canRemoteResolveGoogleMapsUrl,
+  parseGoogleMapsUrlInput,
+  resolveRemoteGoogleMapsUrl,
+} from '../utils/maps';
 import { isCoarseTouchDevice } from '../utils/mobileViewport';
 import { generateId, getDayDateLabel } from '../utils/time';
 import { MobileModalSheet } from './MobileModalSheet';
@@ -102,31 +107,119 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
   );
 
   const [errorMsg, setErrorMsg] = useState('');
+  const [resolvingMaps, setResolvingMaps] = useState(false);
+  const resolveSeqRef = useRef(0);
+  const lastAutoTitleRef = useRef<string>('');
 
-  const handleQuickMapsChange = (val: string) => {
+  const applyResolvedPlaceTitle = (placeTitle: string, overwriteExisting: boolean) => {
+    const clean = placeTitle.trim();
+    if (!clean) return;
+    setTitle((curr) => {
+      if (overwriteExisting || !curr.trim() || curr === lastAutoTitleRef.current) {
+        lastAutoTitleRef.current = clean;
+        return clean;
+      }
+      return curr;
+    });
+    setErrorMsg('');
+  };
+
+  const triggerRemoteResolve = (targetUrl: string, overwriteExistingTitle: boolean) => {
+    const seq = ++resolveSeqRef.current;
+    setResolvingMaps(true);
+    setQuickMapsHint('正在從 Google 地圖讀取地點名稱...');
+
+    void resolveRemoteGoogleMapsUrl(targetUrl).then((res) => {
+      if (seq !== resolveSeqRef.current) return;
+      setResolvingMaps(false);
+      if (res.resolvedUrl) {
+        setMapUrl(res.resolvedUrl);
+      }
+      if (res.title) {
+        applyResolvedPlaceTitle(res.title, overwriteExistingTitle);
+        setQuickMapsHint(`✓ 已同步帶入地圖名稱「${res.title}」與導航連結`);
+      } else {
+        setQuickMapsHint('已儲存導航連結（無法自動讀取此連結店名，請手動輸入行程名稱）');
+      }
+    });
+  };
+
+  const handleQuickMapsChange = (val: string, overwriteExistingTitle = true) => {
     setQuickMapsInput(val);
+    resolveSeqRef.current += 1;
+    setResolvingMaps(false);
+
     const parsed = parseGoogleMapsUrlInput(val);
     if (parsed.kind === 'empty') {
       setQuickMapsHint('');
       return;
     }
-    if (parsed.kind === 'short') {
+    if (parsed.kind === 'parsed') {
+      applyResolvedPlaceTitle(parsed.title, overwriteExistingTitle);
       setMapUrl(parsed.mapUrl);
-      setQuickMapsHint('已儲存導航連結，短網址無法自動抓店名，請手動補填地點名稱');
+      setQuickMapsHint(`✓ 已同步帶入地圖名稱「${parsed.title}」與導航連結`);
       return;
     }
-    if (parsed.kind === 'parsed') {
-      setTitle(parsed.title);
+    if (parsed.kind === 'short') {
       setMapUrl(parsed.mapUrl);
-      setQuickMapsHint(`✓ 已自動帶入地點名稱「${parsed.title}」與導航連結`);
+      triggerRemoteResolve(parsed.mapUrl, overwriteExistingTitle);
       return;
     }
     if (parsed.kind === 'url_only') {
       setMapUrl(parsed.mapUrl);
-      setQuickMapsHint('已儲存導航連結，此網址未包含店名資訊，請手動補填地點名稱');
+      if (canRemoteResolveGoogleMapsUrl(parsed.mapUrl)) {
+        triggerRemoteResolve(parsed.mapUrl, overwriteExistingTitle);
+      } else {
+        setQuickMapsHint('已儲存導航連結，此網址未包含店名資訊，請手動補填行程名稱');
+      }
       return;
     }
     setQuickMapsHint('請貼上有效的 Google Maps 網址（以 http:// 或 https:// 開頭）');
+  };
+
+  const handleTitleInputChange = (val: string) => {
+    if (errorMsg) setErrorMsg('');
+    // 若使用者直接把 Google Maps 連結（或 App 分享文字）貼進「行程名稱」欄位，自動攔截並同步轉為地圖名稱
+    if (/https?:\/\//i.test(val)) {
+      const parsed = parseGoogleMapsUrlInput(val);
+      if (parsed.kind === 'parsed') {
+        lastAutoTitleRef.current = parsed.title;
+        setTitle(parsed.title);
+        setQuickMapsInput(parsed.mapUrl);
+        setMapUrl(parsed.mapUrl);
+        setQuickMapsHint(`✓ 已同步帶入地圖名稱「${parsed.title}」與導航連結`);
+        return;
+      }
+      if (
+        parsed.kind === 'short' ||
+        (parsed.kind === 'url_only' && canRemoteResolveGoogleMapsUrl(parsed.mapUrl))
+      ) {
+        setTitle('');
+        setQuickMapsInput(parsed.mapUrl);
+        setMapUrl(parsed.mapUrl);
+        triggerRemoteResolve(parsed.mapUrl, true);
+        return;
+      }
+    }
+    setTitle(val);
+  };
+
+  const handleManualMapUrlChange = (val: string) => {
+    setMapUrl(val);
+    const parsed = parseGoogleMapsUrlInput(val);
+    if (parsed.kind === 'parsed') {
+      setQuickMapsInput(parsed.mapUrl);
+      applyResolvedPlaceTitle(parsed.title, false);
+      setQuickMapsHint(`✓ 已同步帶入地圖名稱「${parsed.title}」與導航連結`);
+    } else if (
+      parsed.kind === 'short' ||
+      (parsed.kind === 'url_only' && canRemoteResolveGoogleMapsUrl(parsed.mapUrl))
+    ) {
+      setQuickMapsInput(parsed.mapUrl);
+      if (!title.trim() || title === lastAutoTitleRef.current) {
+        triggerRemoteResolve(parsed.mapUrl, false);
+      }
+    }
   };
 
   const handlePasteFromClipboard = async () => {
@@ -134,7 +227,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
     try {
       const text = await navigator.clipboard.readText();
       if (text.trim()) {
-        handleQuickMapsChange(text.trim());
+        handleQuickMapsChange(text.trim(), true);
       }
     } catch {
       // ignore permission rejection
@@ -321,7 +414,7 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
           </div>
         </div>
 
-        {/* 貼上 Google 地圖連結快速帶入 */}
+        {/* 貼上 Google 地圖連結同步帶入行程名稱 */}
         <div className="p-3 rounded-lg bg-[#FAF9F6] border border-dashed border-[#A3A3A3]">
           <div className="flex items-center justify-between gap-2 mb-1.5">
             <label
@@ -329,14 +422,17 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
               className="flex items-center gap-1.5 text-[12px] font-medium text-[#1A1A1A]"
             >
               <Link2 className="w-3.5 h-3.5 text-[#666666]" strokeWidth={1.6} />
-              貼上 Google 地圖連結快速帶入
+              {isBackupMode
+                ? '貼上 Google 地圖連結（自動同步帶入備案名稱）'
+                : '貼上 Google 地圖連結（自動同步帶入行程名稱）'}
             </label>
 
             {typeof navigator !== 'undefined' && Boolean(navigator.clipboard?.readText) && (
               <button
                 type="button"
+                id="btn-paste-quick-map"
                 onClick={handlePasteFromClipboard}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#1A1A1A] text-[11px] font-medium text-[#1A1A1A] cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#1A1A1A] text-[11px] font-medium text-[#1A1A1A] cursor-pointer shrink-0"
               >
                 <ClipboardPaste className="w-3 h-3" strokeWidth={1.6} />
                 一鍵貼上
@@ -347,24 +443,28 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
           <div className="relative flex items-center">
             <input
               id="input-step-quick-map"
-              type="url"
+              type="text"
               inputMode="url"
               enterKeyHint="done"
               value={quickMapsInput}
-              onChange={(e) => handleQuickMapsChange(e.target.value)}
-              placeholder="貼上 Google Maps 網址免打字..."
+              onChange={(e) => handleQuickMapsChange(e.target.value, true)}
+              placeholder="貼上 Google Maps 網址或短網址（maps.app.goo.gl）..."
               className="w-full px-3 py-2.5 pr-8 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A] placeholder:text-[#A3A3A3]"
             />
-            {quickMapsInput && (
+            {resolvingMaps ? (
+              <span className="absolute right-2.5 text-[#666666] pointer-events-none">
+                <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.8} />
+              </span>
+            ) : quickMapsInput ? (
               <button
                 type="button"
                 aria-label="清除網址輸入"
-                onClick={() => handleQuickMapsChange('')}
+                onClick={() => handleQuickMapsChange('', false)}
                 className="absolute right-2 p-1 text-[#A3A3A3] hover:text-[#1A1A1A] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
-            )}
+            ) : null}
           </div>
 
           {quickMapsHint && (
@@ -377,10 +477,10 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
           )}
         </div>
 
-        {/* 地點名稱 */}
+        {/* 行程名稱（支援直接打字，或直接在此貼上 Google 地圖連結也會自動轉為地圖名稱） */}
         <div>
           <label htmlFor="input-step-title" className="block text-[12px] font-medium text-[#1A1A1A] mb-1">
-            {isBackupMode ? '備案地點名稱 *' : '必去地點名稱 *'}
+            {isBackupMode ? '備案地點名稱 *' : '行程名稱（必去地點） *'}
           </label>
           <div className="relative flex items-center">
             <input
@@ -389,14 +489,13 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
               type="text"
               enterKeyHint="done"
               value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                if (errorMsg) setErrorMsg('');
-              }}
+              onChange={(e) => handleTitleInputChange(e.target.value)}
               placeholder={
-                isBackupMode
-                  ? '例如：東京都現代美術館、合羽橋道具街（室內／輕鬆備案）'
-                  : '例如：淺草寺、築地場外市場'
+                resolvingMaps
+                  ? '正在讀取 Google 地圖名稱...'
+                  : isBackupMode
+                    ? '例如：東京都現代美術館、合羽橋道具街（室內／輕鬆備案）'
+                    : '例如：淺草寺、築地場外市場（亦可直接貼上地圖連結）'
               }
               autoFocus={shouldDesktopAutofocus}
               className="w-full px-3 py-2.5 pr-8 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[14px] font-medium text-[#1A1A1A] placeholder:font-normal placeholder:text-[#A3A3A3]"
@@ -568,15 +667,15 @@ const StepFormInner: React.FC<StepFormModalProps> = ({
 
               <div>
                 <label htmlFor="input-step-map" className="block text-[12px] font-medium text-[#666666] mb-1">
-                  導航連結（上方貼網址會自動存入；留空則以地點名稱搜尋）
+                  導航連結（貼上網址也會同步帶入上方行程名稱；留空則以名稱搜尋）
                 </label>
                 <input
                   id="input-step-map"
-                  type="url"
+                  type="text"
                   inputMode="url"
                   enterKeyHint="done"
                   value={mapUrl}
-                  onChange={(e) => setMapUrl(e.target.value)}
+                  onChange={(e) => handleManualMapUrlChange(e.target.value)}
                   placeholder="https://maps.app.goo.gl/..."
                   className="w-full px-3 py-2.5 rounded-lg bg-white border border-[#E2E2DF] focus:border-[#1A1A1A] outline-none text-[16px] sm:text-[13px] text-[#1A1A1A]"
                 />

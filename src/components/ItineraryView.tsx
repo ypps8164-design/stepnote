@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { STEP_CATEGORY_META, type Day, type Step, type StepStatus, type Trip } from '../types/stepnote';
-import { buildDailyGoogleMapsDirUrl, parseGoogleMapsUrlInput } from '../utils/maps';
+import {
+  buildDailyGoogleMapsDirUrl,
+  canRemoteResolveGoogleMapsUrl,
+  parseGoogleMapsUrlInput,
+  resolveRemoteGoogleMapsUrl,
+} from '../utils/maps';
 import { useMobileViewport } from '../utils/mobileViewport';
 import { calculateDayBudgetSummary, formatMoney } from '../utils/settlement';
 import {
@@ -466,7 +471,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
 
                     <div>
                       <label className="block text-[11px] text-[#666666] mb-1">
-                        Google Maps 連結或地址（貼完整地圖連結可自動帶入飯店名）
+                        Google Maps 連結或地址（貼上地圖連結或短網址可自動帶入飯店名）
                       </label>
                       <input
                         type="text"
@@ -479,6 +484,23 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                             const parsed = parseGoogleMapsUrlInput(val);
                             if (parsed.kind === 'parsed') {
                               setHotelNameDraft(parsed.title);
+                              setHotelMapDraft(parsed.mapUrl);
+                            } else if (
+                              parsed.kind === 'short' ||
+                              (parsed.kind === 'url_only' &&
+                                canRemoteResolveGoogleMapsUrl(parsed.mapUrl))
+                            ) {
+                              setHotelMapDraft(parsed.mapUrl);
+                              void resolveRemoteGoogleMapsUrl(parsed.mapUrl).then((res) => {
+                                if (res.title) {
+                                  setHotelNameDraft((curr) => (curr.trim() ? curr : res.title!));
+                                }
+                                if (res.resolvedUrl) {
+                                  setHotelMapDraft((curr) =>
+                                    curr === parsed.mapUrl ? res.resolvedUrl : curr
+                                  );
+                                }
+                              });
                             }
                           }
                         }}
