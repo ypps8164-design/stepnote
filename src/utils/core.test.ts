@@ -627,5 +627,25 @@ describe('心情手札正規化、時間排序、離線儲存遷移與 JSON 備�
   });
 });
 
+import { getDefaultTripDayNumber, getTripTodayDayNumber } from './time';
 
+describe('開啟手帳時依今日日期自動對應預設天數', () => {
+  it('旅途進行中（含跨月／跨年）能自動定位至對應今日的 Day N', () => {
+    // 2026-12-30 起共 5 天（Day 1=12/30, Day 2=12/31, Day 3=01/01, Day 4=01/02, Day 5=01/03）
+    expect(getTripTodayDayNumber('2026-12-30', 5, new Date(2026, 11, 30, 8, 30))).toBe(1);
+    expect(getTripTodayDayNumber('2026-12-30', 5, new Date(2027, 0, 1, 23, 50))).toBe(3);
+    expect(getTripTodayDayNumber('2026-12-30', 5, new Date(2027, 0, 3, 0, 5))).toBe(5);
 
+    expect(getDefaultTripDayNumber('2026-12-30', 5, new Date(2027, 0, 2, 14, 0))).toBe(4);
+  });
+
+  it('出發前或旅程結束後不在日期區間內時，預設回傳 Day 1', () => {
+    // 出發前一天
+    expect(getTripTodayDayNumber('2027-01-10', 4, new Date(2027, 0, 9, 12, 0))).toBeNull();
+    expect(getDefaultTripDayNumber('2027-01-10', 4, new Date(2027, 0, 9, 12, 0))).toBe(1);
+
+    // 旅程結束隔天
+    expect(getTripTodayDayNumber('2027-01-10', 4, new Date(2027, 0, 14, 9, 0))).toBeNull();
+    expect(getDefaultTripDayNumber('2027-01-10', 4, new Date(2027, 0, 14, 9, 0))).toBe(1);
+  });
+});

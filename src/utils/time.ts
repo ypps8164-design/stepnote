@@ -338,6 +338,48 @@ export function getDayDateLabel(startDate: string, dayNumber: number): string {
 }
 
 /**
+ * 判斷手機／裝置當地「今天日期」是否落在旅程日期區間內：
+ * - 若落在 Day 1 ~ Day N 之間，回傳對應的 dayNumber（1-based）
+ * - 若為出發前、旅程結束後或日期格式無效，回傳 null
+ */
+export function getTripTodayDayNumber(
+  startDate: string,
+  daysCount: number,
+  now: Date = new Date()
+): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((startDate || '').trim());
+  if (!match) return null;
+  const sy = Number.parseInt(match[1], 10);
+  const sm = Number.parseInt(match[2], 10);
+  const sd = Number.parseInt(match[3], 10);
+  const count = Math.max(1, Math.floor(daysCount || 1));
+
+  // 以當地曆法年／月／日轉為 UTC 零時相減，避免日光節約時間跨日誤差
+  const startUtc = Date.UTC(sy, sm - 1, sd);
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((todayUtc - startUtc) / 86_400_000);
+  const matchedDay = diffDays + 1;
+
+  if (matchedDay >= 1 && matchedDay <= count) {
+    return matchedDay;
+  }
+  return null;
+}
+
+/**
+ * 打開手帳時的預設顯示天數：
+ * - 旅途進行中（今天落在旅程日期區間內）→ 自動對應今日天數 Day N
+ * - 出發前或旅程結束後 → 預設 Day 1
+ */
+export function getDefaultTripDayNumber(
+  startDate: string,
+  daysCount: number,
+  now: Date = new Date()
+): number {
+  return getTripTodayDayNumber(startDate, daysCount, now) ?? 1;
+}
+
+/**
  * 建立 Google Maps 導航網址：有填 mapUrl 則直接回傳，否則以地點名稱搜尋
  */
 export function resolveGoogleMapsUrl(title: string, mapUrl?: string): string {

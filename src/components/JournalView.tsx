@@ -68,7 +68,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
     return entry.authorUid === currentUserUid || trip.ownerId === currentUserUid;
   };
 
-  const defaultWriteDay = typeof filterDayNumber === 'number' ? filterDayNumber : 1;
+  const defaultWriteDay = typeof filterDayNumber === 'number' ? filterDayNumber : undefined;
 
   return (
     <div className="flex-1 flex flex-col pb-28">

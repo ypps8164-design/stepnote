@@ -9,7 +9,7 @@ import {
   Umbrella,
   X,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { STEP_CATEGORY_META, type Day, type Step, type StepStatus, type Trip } from '../types/stepnote';
 import {
   buildDailyGoogleMapsDirUrl,
@@ -23,6 +23,7 @@ import {
   generateId,
   getDayDateLabel,
   getDefaultNextStartTime,
+  getTripTodayDayNumber,
   insertBackupIntoTimeline,
   moveMustStepWithCascade,
   resolveGoogleMapsUrl,
@@ -63,9 +64,28 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
   onNotify,
 }) => {
   const { mobileTyping } = useMobileViewport();
+  const dayTabsContainerRef = useRef<HTMLDivElement | null>(null);
 
   const currentDay =
     trip.days.find((d) => d.dayNumber === selectedDayNumber) || trip.days[0];
+  const todayDayNumber = getTripTodayDayNumber(trip.startDate, trip.daysCount);
+  const currentDayNum = currentDay?.dayNumber ?? 1;
+
+  // 切換天數或打開手帳自動定位至今日天數時，將橫向天數列平滑捲動至該分頁可見位置
+  useEffect(() => {
+    const container = dayTabsContainerRef.current;
+    if (!container) return;
+    const activeBtn = container.querySelector<HTMLElement>(
+      `[data-day-tab="${currentDayNum}"]`
+    );
+    if (!activeBtn) return;
+    const targetLeft =
+      activeBtn.offsetLeft - container.clientWidth / 2 + activeBtn.offsetWidth / 2;
+    container.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: 'smooth',
+    });
+  }, [trip.id, currentDayNum]);
 
   const [editingSubtitle, setEditingSubtitle] = useState(false);
   const [subtitleDraft, setSubtitleDraft] = useState('');
@@ -247,14 +267,19 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
     <div className="flex-1 flex flex-col pb-28">
       {/* 天數橫向分頁列 */}
       <section className="bg-[#FAF9F6] border-b border-[#E2E2DF] px-4 pt-3 pb-3.5">
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        <div
+          ref={dayTabsContainerRef}
+          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+        >
           {trip.days.map((day) => {
             const active = day.dayNumber === currentDay.dayNumber;
+            const isToday = todayDayNumber === day.dayNumber;
             return (
               <button
                 key={day.dayNumber}
                 type="button"
                 id={`tab-day-${day.dayNumber}`}
+                data-day-tab={day.dayNumber}
                 onClick={() => {
                   setEditingSubtitle(false);
                   setEditingHotel(false);
@@ -267,8 +292,20 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({
                     : 'bg-[#FAF9F6] border-[#E2E2DF] text-[#666666] hover:border-[#1A1A1A]'
                 }`}
               >
-                <div className="text-[13px] font-semibold leading-tight">
-                  Day {day.dayNumber}
+                <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight">
+                  <span>Day {day.dayNumber}</span>
+                  {isToday && (
+                    <span
+                      id={`badge-today-day-${day.dayNumber}`}
+                      className={`px-1 py-px text-[10px] font-medium leading-tight border ${
+                        active
+                          ? 'bg-[#1A1A1A] text-white border-[#1A1A1A]'
+                          : 'bg-white text-[#1A1A1A] border-[#1A1A1A]'
+                      }`}
+                    >
+                      今日
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-[#666666] mt-0.5">
                   {getDayDateLabel(trip.startDate, day.dayNumber)}

@@ -76,6 +76,8 @@ import {
 import {
   applyHotelToDays,
   generateId,
+  getDefaultTripDayNumber,
+  getTripTodayDayNumber,
   moveStepToAnotherDay,
   type HotelInfoPayload,
 } from './utils/time';
@@ -257,7 +259,8 @@ export function App() {
 
   const handleOpenCreateJournal = (defaultDay?: number) => {
     if (!activeTrip) return;
-    const fallbackDay = defaultDay ?? (selectedDayMap[activeTrip.id] || 1);
+    const tripDefaultDay = getDefaultTripDayNumber(activeTrip.startDate, activeTrip.daysCount);
+    const fallbackDay = defaultDay ?? (selectedDayMap[activeTrip.id] || tripDefaultDay);
     setEditingJournal(null);
     setJournalPrefill({ dayNumber: fallbackDay });
     setJournalModalOpen(true);
@@ -370,7 +373,9 @@ export function App() {
           setActiveTripId((curr) => (curr === localItem.id ? uploaded.id : curr));
           setSelectedDayMap((m) => ({
             ...m,
-            [uploaded.id]: m[localItem.id] || 1,
+            [uploaded.id]:
+              m[localItem.id] ||
+              getDefaultTripDayNumber(uploaded.startDate, uploaded.daysCount),
           }));
         }
       }
@@ -480,11 +485,24 @@ export function App() {
     setScreen('welcome');
   };
 
+  // 打開指定手帳時，若今天落在該旅程日期區間內，自動定位至對應的 Day N（否則預設 Day 1）
+  const openTripWithDefaultDay = (tripId: string) => {
+    const target =
+      tripsRef.current.find((t) => t.id === tripId) ||
+      trips.find((t) => t.id === tripId);
+    const defaultDay = target
+      ? getDefaultTripDayNumber(target.startDate, target.daysCount)
+      : 1;
+    setSelectedDayMap((m) => ({ ...m, [tripId]: defaultDay }));
+    setJournalFilterDay('all');
+    setActiveTripId(tripId);
+    setActiveTab('itinerary');
+  };
+
   const handleOpenRecentTripFromLanding = (tripId: string) => {
     markWelcomeSeen();
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-    setActiveTripId(tripId);
-    setActiveTab('itinerary');
+    openTripWithDefaultDay(tripId);
     setScreen('app');
   };
 
@@ -523,10 +541,12 @@ export function App() {
 
   // 建立新旅程
   const handleCreatedTrip = (newTrip: Trip) => {
+    const defaultDay = getDefaultTripDayNumber(newTrip.startDate, newTrip.daysCount);
     setTrips((prev) => [newTrip, ...prev]);
     setActiveTripId(newTrip.id);
     setActiveTab('itinerary');
-    setSelectedDayMap((m) => ({ ...m, [newTrip.id]: 1 }));
+    setJournalFilterDay('all');
+    setSelectedDayMap((m) => ({ ...m, [newTrip.id]: defaultDay }));
     showToast(`已建立《${newTrip.title}》`);
     void uploadNewTripsIfSignedIn([newTrip], true);
   };
@@ -782,8 +802,13 @@ export function App() {
     }));
   };
 
+  const activeTripTodayDay = activeTrip
+    ? getTripTodayDayNumber(activeTrip.startDate, activeTrip.daysCount)
+    : null;
+  const activeTripDefaultDay = activeTripTodayDay ?? 1;
+
   const selectedDayNumber = activeTrip
-    ? Math.min(activeTrip.daysCount, selectedDayMap[activeTrip.id] || 1)
+    ? Math.min(activeTrip.daysCount, selectedDayMap[activeTrip.id] || activeTripDefaultDay)
     : 1;
 
   const handleAddReminderToRecentTrip = (reminderText: string) => {
@@ -934,8 +959,7 @@ export function App() {
               cloudUser={cloudUser}
               cloudSyncing={cloudSyncing}
               onSelectTrip={(tripId) => {
-                setActiveTripId(tripId);
-                setActiveTab('itinerary');
+                openTripWithDefaultDay(tripId);
               }}
               onOpenCreateModal={() => setCreateModalOpen(true)}
               onDuplicateTrip={handleDuplicateTrip}
@@ -1140,6 +1164,7 @@ export function App() {
               {activeTab === 'ledger' && (
                 <LedgerView
                   trip={activeTrip}
+                  defaultDayNumber={activeTripTodayDay ?? undefined}
                   onToggleTransferSettled={handleToggleTransferSettled}
                   onSaveStandaloneExpense={handleSaveStandaloneExpense}
                   onDeleteStandaloneExpense={handleDeleteStandaloneExpense}
@@ -1191,9 +1216,22 @@ export function App() {
                 trip={activeTrip}
                 onClose={() => setSettingsModalOpen(false)}
                 onSave={(updated) => {
+                  const dateChanged = updated.startDate !== activeTrip.startDate;
                   setTrips((prev) =>
                     prev.map((t) => (t.id === updated.id ? updated : t))
                   );
+                  if (dateChanged) {
+                    const nextDefaultDay = getDefaultTripDayNumber(
+                      updated.startDate,
+                      updated.daysCount
+                    );
+                    setSelectedDayMap((m) => ({ ...m, [updated.id]: nextDefaultDay }));
+                  } else {
+                    setSelectedDayMap((m) => ({
+                      ...m,
+                      [updated.id]: Math.min(updated.daysCount, m[updated.id] || 1),
+                    }));
+                  }
                   scheduleCloudSave(updated);
                   showToast('已儲存旅程設定');
                 }}

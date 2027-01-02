@@ -6,6 +6,7 @@ import { ExpenseFormModal } from './ExpenseFormModal';
 
 interface LedgerViewProps {
   trip: Trip;
+  defaultDayNumber?: number;
   onToggleTransferSettled: (transferKey: string) => void;
   onSaveStandaloneExpense: (expense: StandaloneExpense) => void;
   onDeleteStandaloneExpense: (expenseId: string) => void;
@@ -23,6 +24,7 @@ interface LedgerViewProps {
 
 export const LedgerView: React.FC<LedgerViewProps> = ({
   trip,
+  defaultDayNumber,
   onToggleTransferSettled,
   onSaveStandaloneExpense,
   onDeleteStandaloneExpense,
@@ -369,6 +371,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         open={modalOpen}
         trip={trip}
         editingItem={editingExpense}
+        defaultDayNumber={defaultDayNumber}
         onClose={() => setModalOpen(false)}
         onSaveStandalone={onSaveStandaloneExpense}
         onDeleteStandalone={onDeleteStandaloneExpense}
